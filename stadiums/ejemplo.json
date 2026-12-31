@@ -1,0 +1,40 @@
+{
+  "name": "Cancha de ejemplo",
+  "width": 420,
+  "height": 220,
+  "spawnDistance": 150,
+  "bg": { "type": "parquet", "circle": 60 },
+  "traits": {
+    "banda": { "cMask": ["ball"], "bCoef": 1 },
+    "red": { "cMask": ["ball", "red", "blue"], "bCoef": 0.1 },
+    "saque": { "cMask": ["red", "blue"], "cGroup": ["redKO", "blueKO"], "vis": false, "bCoef": 0.1 }
+  },
+  "vertexes": [
+    { "x": -350, "y": -60 }, { "x": -350, "y": -160 }, { "x": 350, "y": -160 }, { "x": 350, "y": -60 },
+    { "x": 350, "y": 60 }, { "x": 350, "y": 160 }, { "x": -350, "y": 160 }, { "x": -350, "y": 60 },
+    { "x": -380, "y": -45 }, { "x": -380, "y": 45 }, { "x": 380, "y": -45 }, { "x": 380, "y": 45 },
+    { "x": 0, "y": -220 }, { "x": 0, "y": -60 }, { "x": 0, "y": 60 }, { "x": 0, "y": 220 }
+  ],
+  "segments": [
+    { "v0": 0, "v1": 1, "trait": "banda" }, { "v0": 1, "v1": 2, "trait": "banda" }, { "v0": 2, "v1": 3, "trait": "banda" },
+    { "v0": 4, "v1": 5, "trait": "banda" }, { "v0": 5, "v1": 6, "trait": "banda" }, { "v0": 6, "v1": 7, "trait": "banda" },
+    { "v0": 0, "v1": 8, "trait": "red" }, { "v0": 8, "v1": 9, "trait": "red" }, { "v0": 9, "v1": 7, "trait": "red" },
+    { "v0": 3, "v1": 10, "trait": "red" }, { "v0": 10, "v1": 11, "trait": "red" }, { "v0": 11, "v1": 4, "trait": "red" },
+    { "v0": 12, "v1": 13, "trait": "saque" }, { "v0": 14, "v1": 15, "trait": "saque" },
+    { "v0": 13, "v1": 14, "curve": -180, "vis": false, "cGroup": ["redKO"], "cMask": ["red", "blue"], "bCoef": 0.1 },
+    { "v0": 13, "v1": 14, "curve": 180, "vis": false, "cGroup": ["blueKO"], "cMask": ["red", "blue"], "bCoef": 0.1 }
+  ],
+  "goals": [
+    { "p0": [-350, -60], "p1": [-350, 60], "team": "red" },
+    { "p0": [350, -60], "p1": [350, 60], "team": "blue" }
+  ],
+  "planes": [
+    { "normal": [0, 1], "dist": -220 }, { "normal": [0, -1], "dist": -220 },
+    { "normal": [1, 0], "dist": -420 }, { "normal": [-1, 0], "dist": -420 }
+  ],
+  "discs": [
+    { "pos": [-350, -60], "radius": 8 }, { "pos": [-350, 60], "radius": 8 },
+    { "pos": [350, -60], "radius": 8 }, { "pos": [350, 60], "radius": 8 },
+    { "pos": [0, -110], "radius": 12, "invMass": 0.6, "damping": 0.97, "color": "FF8D80" }
+  ]
+}
