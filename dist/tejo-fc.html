@@ -157,6 +157,7 @@ fieldset{gap:8px}
       <div class="dos">
         <form id="f-crear">
           <h2>Crear una sala</h2>
+          <p class="nota">El partido pasa por el servidor: nadie ve la dirección IP de otro jugador. Si la sala está en la lista, cualquiera ve su nombre y puede entrar.</p>
           <label>Nombre de la sala<input id="c-sala" maxlength="40"></label>
           <label class="tilde"><input type="checkbox" id="c-publica" checked> Mostrarla en la lista</label>
           <button class="principal">Crear sala</button>
@@ -1982,58 +1983,16 @@ var Sound = class {
   }
 };
 
-// src/net/rtc.js
-var Link = class {
-  constructor(pc) {
-    this.pc = pc;
-    this.onFast = this.onCtl = this.onClose = () => {
-    };
-    this.done = false;
-    pc.addEventListener("connectionstatechange", () => {
-      if (pc.connectionState === "failed" || pc.connectionState === "closed") this.end();
-    });
-  }
-  attach(ch) {
-    ch.binaryType = "arraybuffer";
-    if (ch.label === "rapido") {
-      this.fast = ch;
-      ch.onmessage = (e) => this.onFast(e.data);
-    } else {
-      this.ctl = ch;
-      ch.onmessage = (e) => {
-        let m;
-        try {
-          m = JSON.parse(e.data);
-        } catch {
-          return;
-        }
-        this.onCtl(m);
-      };
-      ch.onclose = () => this.end();
-    }
-  }
-  sendFast(buf) {
-    if (this.fast?.readyState === "open" && this.fast.bufferedAmount < 16384) this.fast.send(buf);
-  }
-  sendCtl(m) {
-    if (this.ctl?.readyState === "open") this.ctl.send(JSON.stringify(m));
-  }
-  end() {
-    if (this.done) return;
-    this.done = true;
-    this.pc.close();
-    this.onClose();
-  }
-  close() {
-    this.done = true;
-    this.pc.close();
-  }
-};
-var Signaling = class {
+// src/net/relay.js
+var MAX_BUFFER = 16384;
+var WAKE_MS = 75e3;
+var RETRY_MS = 6e4;
+var randomKey = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
+var Conn = class {
   constructor(url) {
     this.url = url;
     this.handlers = {};
-    this.ice = [];
+    this.closed = false;
   }
   on(t, fn) {
     this.handlers[t] = fn;
@@ -2042,31 +2001,53 @@ var Signaling = class {
   connect() {
     return new Promise((ok, bad) => {
       const ws = this.ws = new WebSocket(this.url);
+      ws.binaryType = "arraybuffer";
       const to = setTimeout(() => {
         bad(new Error("El servidor de salas no responde."));
         ws.close();
-      }, 75e3);
+      }, WAKE_MS);
       ws.onerror = () => {
         clearTimeout(to);
         bad(new Error("No se pudo conectar con el servidor de salas."));
       };
       ws.onclose = () => {
         clearTimeout(to);
-        this.handlers.cierre?.();
+        if (ws === this.ws) this.handlers.cierre?.();
       };
-      ws.onmessage = (e) => {
-        const m = JSON.parse(e.data);
-        if (m.t === "config") {
-          clearTimeout(to);
-          this.ice = m.ice;
-          ok(this);
-        }
+      ws.onopen = () => {
+        clearTimeout(to);
+        ok(this);
+      };
+      ws.onmessage = ({ data }) => {
+        if (typeof data !== "string") return this.handlers.binario?.(data);
+        const m = JSON.parse(data);
         this.handlers[m.t]?.(m);
       };
     });
   }
+  get open() {
+    return this.ws?.readyState === 1;
+  }
   send(m) {
-    if (this.ws?.readyState === 1) this.ws.send(JSON.stringify(m));
+    if (this.open) this.ws.send(JSON.stringify(m));
+  }
+  sendBin(b) {
+    if (this.open && this.ws.bufferedAmount < MAX_BUFFER) this.ws.send(b);
+  }
+  /** Envía un pedido y espera su respuesta o un error del servidor. */
+  ask(m, reply) {
+    return new Promise((ok, bad) => {
+      const to = setTimeout(() => bad(new Error("El servidor de salas no responde.")), 1e4);
+      this.on(reply, (r) => {
+        clearTimeout(to);
+        ok(r);
+      });
+      this.on("error", (r) => {
+        clearTimeout(to);
+        bad(new Error(r.motivo));
+      });
+      this.send(m);
+    });
   }
   close() {
     this.closed = true;
@@ -2074,97 +2055,103 @@ var Signaling = class {
     this.ws?.close();
   }
 };
-function keepRoom(sig, announce, onState = () => {
-}) {
+var newLink = (o) => ({ onFast() {
+}, onCtl() {
+}, onClose() {
+}, ...o });
+async function hostRoom(conn, describe, { onLink, onState }) {
+  const clave = randomKey();
+  const links = /* @__PURE__ */ new Map();
+  const drop = (id) => {
+    const l = links.get(id);
+    links.delete(id);
+    l?.onClose();
+  };
+  let code;
+  const announce = async () => {
+    const r = await conn.ask({ t: "crear", sala: code, clave, ...describe() }, "creada");
+    code = r.sala;
+    for (const id of [...links.keys()]) if (!r.invitados.includes(id)) drop(id);
+  };
+  conn.on("entra", ({ id }) => {
+    const link = newLink({
+      sendFast(buf) {
+        const out = new Uint8Array(4 + buf.byteLength);
+        new DataView(out.buffer).setUint32(0, id);
+        out.set(new Uint8Array(buf), 4);
+        conn.sendBin(out);
+      },
+      sendCtl: (dato) => conn.send({ t: "ctl", para: id, dato }),
+      close: () => {
+        links.delete(id);
+        conn.send({ t: "echar", id });
+      }
+    });
+    links.set(id, link);
+    onLink(link);
+  });
+  conn.on("sale", ({ id }) => drop(id));
+  conn.on("ctl", ({ de, dato }) => links.get(de)?.onCtl(dato));
+  conn.on("binario", (b) => {
+    if (b.byteLength > 4) links.get(new DataView(b).getUint32(0))?.onFast(b.slice(4));
+  });
+  await announce();
+  const beat = setInterval(() => conn.closed ? clearInterval(beat) : conn.send({ t: "latido" }), 24e4);
   let wait = 1e3;
   let lost = false;
-  const beat = setInterval(() => sig.closed ? clearInterval(beat) : sig.send({ t: "latido" }), 24e4);
-  sig.on("creada", () => {
-    wait = 1e3;
-    if (lost) onState(true);
-    lost = false;
-  });
-  sig.on("error", () => sig.ws.close());
-  sig.on("cierre", () => {
+  conn.on("cierre", () => {
     if (!lost) onState(false);
     lost = true;
-    setTimeout(() => {
-      if (!sig.closed) sig.connect().then(() => sig.send(announce()), () => {
-      });
+    setTimeout(async () => {
+      if (conn.closed) return;
+      try {
+        await conn.connect();
+        await announce();
+        wait = 1e3;
+        lost = false;
+        onState(true);
+      } catch {
+        if (conn.open) conn.ws.close();
+      }
     }, wait);
-    wait = Math.min(15e3, wait * 2);
+    wait = Math.min(1e4, wait * 2);
   });
+  return code;
 }
-function iceInbox(pc) {
-  let queue = [];
-  return {
-    async remote(desc) {
-      await pc.setRemoteDescription(desc);
-      for (const c of queue) await pc.addIceCandidate(c).catch(() => {
-      });
-      queue = null;
+async function joinRoom(conn, code) {
+  const link = newLink({
+    onBack() {
     },
-    async add(c) {
-      if (queue) queue.push(c);
-      else await pc.addIceCandidate(c).catch(() => {
-      });
-    }
+    sendFast: (b) => conn.sendBin(b),
+    sendCtl: (dato) => conn.send({ t: "ctl", dato }),
+    close: () => conn.close()
+  });
+  const end = () => {
+    const f = link.onClose;
+    conn.close();
+    f();
   };
-}
-function acceptPeers(sig, onLink) {
-  const peers = /* @__PURE__ */ new Map();
-  sig.on("entra", async ({ id }) => {
-    const pc = new RTCPeerConnection({ iceServers: sig.ice });
-    const link = new Link(pc);
-    peers.set(id, iceInbox(pc));
-    link.attach(pc.createDataChannel("control"));
-    link.attach(pc.createDataChannel("rapido", { ordered: false, maxRetransmits: 0 }));
-    pc.onicecandidate = (e) => e.candidate && sig.send({ t: "senal", para: id, dato: { ice: e.candidate.toJSON() } });
-    onLink(link);
-    await pc.setLocalDescription(await pc.createOffer());
-    sig.send({ t: "senal", para: id, dato: { sdp: { type: "offer", sdp: pc.localDescription.sdp } } });
+  conn.on("binario", (b) => link.onFast(b));
+  conn.on("ctl", ({ dato }) => link.onCtl(dato));
+  conn.on("cerrada", end);
+  await conn.ask({ t: "entrar", sala: code }, "dentro");
+  let since = 0;
+  conn.on("cierre", () => {
+    since ||= Date.now();
+    if (Date.now() - since > RETRY_MS) return end();
+    setTimeout(async () => {
+      if (conn.closed) return;
+      try {
+        await conn.connect();
+        await conn.ask({ t: "entrar", sala: code }, "dentro");
+        since = 0;
+        link.onBack();
+      } catch {
+        if (conn.open) conn.ws.close();
+      }
+    }, 1500);
   });
-  sig.on("senal", async ({ de, dato }) => {
-    const box = peers.get(de);
-    if (!box) return;
-    if (dato.sdp) await box.remote(dato.sdp).catch(() => {
-    });
-    else if (dato.ice) await box.add(dato.ice);
-  });
-}
-function joinRoom(sig, room) {
-  return new Promise((ok, bad) => {
-    const pc = new RTCPeerConnection({ iceServers: sig.ice });
-    const link = new Link(pc);
-    const box = iceInbox(pc);
-    const fail2 = (msg) => {
-      clearTimeout(to);
-      link.close();
-      bad(new Error(msg));
-    };
-    const to = setTimeout(() => fail2("No se logró la conexión directa. Puede hacer falta un servidor TURN."), 2e4);
-    pc.onicecandidate = (e) => e.candidate && sig.send({ t: "senal", dato: { ice: e.candidate.toJSON() } });
-    pc.ondatachannel = ({ channel }) => {
-      link.attach(channel);
-      const check = () => {
-        if (link.fast?.readyState === "open" && link.ctl?.readyState === "open") {
-          clearTimeout(to);
-          ok(link);
-        }
-      };
-      channel.onopen = check;
-      check();
-    };
-    sig.on("senal", async ({ dato }) => {
-      if (dato.sdp) {
-        await box.remote(dato.sdp);
-        await pc.setLocalDescription(await pc.createAnswer());
-        sig.send({ t: "senal", dato: { sdp: { type: "answer", sdp: pc.localDescription.sdp } } });
-      } else if (dato.ice) await box.add(dato.ice);
-    });
-    sig.on("error", (m) => fail2(m.motivo));
-    sig.send({ t: "entrar", sala: room });
-  });
+  return link;
 }
 
 // src/net/protocol.js
@@ -2289,6 +2276,7 @@ function decodeState(buf) {
 // src/net/host.js
 var SNAPSHOT_EVERY = 2;
 var MAX_QUEUE = 8;
+var AWAY_TICKS = 1500;
 var MAX_PLAYERS = 24;
 var clean = (s, n) => String(s ?? "").replace(/[\p{C}]/gu, "").trim().slice(0, n);
 var HostRoom = class {
@@ -2299,6 +2287,7 @@ var HostRoom = class {
     this.game = new Game(loadStadium(stadium), {});
     this.squad = new BotSquad(this.game, seed);
     this.peers = /* @__PURE__ */ new Map();
+    this.away = /* @__PURE__ */ new Map();
     this.onChange = onChange;
     this.onChat = onChat;
     this.pendingEvents = [];
@@ -2319,13 +2308,48 @@ var HostRoom = class {
     if (!peer.id || !this.peers.has(peer.id)) return;
     const p = this.game.getPlayer(peer.id);
     this.peers.delete(peer.id);
-    this.game.removePlayer(peer.id);
-    this.say(`${p?.name ?? "Alguien"} salió de la sala.`);
+    if (p && peer.pase && !peer.bye) {
+      p.input = 0;
+      this.away.set(p.id, { pase: peer.pase, ticks: AWAY_TICKS });
+      return this.say(`${p.name} perdió la conexión. Se le guarda el lugar unos segundos.`);
+    }
+    this.remove(peer.id);
+  }
+  remove(id) {
+    const p = this.game.getPlayer(id);
+    this.away.delete(id);
+    if (!p) return;
+    this.game.removePlayer(id);
+    this.say(`${p.name} salió de la sala.`);
     this.sync();
+  }
+  /** Quien vuelve presenta su pase secreto y recupera su lugar. */
+  returning(pase) {
+    if (!pase) return 0;
+    for (const [id, a] of this.away) if (a.pase === pase) {
+      this.away.delete(id);
+      return id;
+    }
+    for (const [id, old] of this.peers) if (old.pase === pase) {
+      this.peers.delete(id);
+      old.id = 0;
+      return id;
+    }
+    return 0;
   }
   onCtl(peer, m) {
     if (!m || typeof m !== "object") return;
     if (m.t === "hola" && !peer.id) {
+      const pase = clean(m.pase, 64);
+      peer.pase = pase.length >= 16 ? pase : "";
+      const back = this.returning(peer.pase);
+      if (back) {
+        peer.id = back;
+        this.peers.set(back, peer);
+        peer.link.sendCtl({ t: "bienvenida", id: back, estadio: this.stadiumRaw });
+        this.say(`${this.game.getPlayer(back).name} volvió.`);
+        return this.sync();
+      }
       const id = this.freeId();
       if (this.game.players.length >= MAX_PLAYERS || !id) {
         peer.link.sendCtl({ t: "chau", motivo: "La sala está llena." });
@@ -2339,6 +2363,10 @@ var HostRoom = class {
       return this.sync();
     }
     if (!peer.id) return;
+    if (m.t === "me-voy") {
+      peer.bye = true;
+      return this.drop(peer);
+    }
     if (peer.tokens < 1) return;
     peer.tokens--;
     if (m.t === "equipo" && [SPEC, RED, BLUE].includes(m.equipo)) this.setTeam(peer.id, m.equipo);
@@ -2386,10 +2414,12 @@ var HostRoom = class {
     if (id === this.me.id) return;
     const peer = this.peers.get(id);
     if (peer) {
+      peer.bye = true;
       peer.link.sendCtl({ t: "chau", motivo: "El anfitrión te sacó de la sala." });
       this.drop(peer);
       setTimeout(() => peer.link.close(), 200);
     } else {
+      this.away.delete(id);
       this.game.removePlayer(id);
       this.sync();
     }
@@ -2438,6 +2468,7 @@ var HostRoom = class {
   tick(localInput) {
     const g = this.game;
     this.me.input = localInput;
+    for (const [id, a] of this.away) if (--a.ticks <= 0) this.remove(id);
     for (const [id, peer] of this.peers) {
       peer.tokens = Math.min(8, peer.tokens + 4 / 60);
       const p = g.getPlayer(id);
@@ -2480,13 +2511,15 @@ var HostRoom = class {
 };
 
 // src/net/client.js
-var INTERP_TICKS = 5;
+var INTERP_MIN = 5;
+var INTERP_MAX = 15;
+var STALE_MS = 1500;
 var lerp2 = (a, b, t) => a + (b - a) * t;
 var ClientRoom = class {
   constructor({ link, name, now = () => performance.now(), onChange = () => {
   }, onChat = () => {
   }, onBye = () => {
-  } }) {
+  }, pase = "" }) {
     Object.assign(this, { link, now, onChange, onChat, onBye });
     this.id = 0;
     this.game = null;
@@ -2494,6 +2527,9 @@ var ClientRoom = class {
     this.pending = [];
     this.snaps = [];
     this.offset = null;
+    this.jitter = 0;
+    this.interp = INTERP_MIN;
+    this.heard = 0;
     this.err = { x: 0, y: 0 };
     this.ping = 0;
     this.events = [];
@@ -2502,7 +2538,9 @@ var ClientRoom = class {
     link.onCtl = (m) => this.onCtl(m);
     link.onFast = (b) => this.onFast(b);
     link.onClose = () => this.bye("Se perdió la conexión con el anfitrión.");
-    link.sendCtl({ t: "hola", nombre: name });
+    const hello = () => link.sendCtl({ t: "hola", nombre: name, pase });
+    link.onBack = hello;
+    hello();
   }
   bye(reason) {
     if (this.closed) return;
@@ -2515,6 +2553,9 @@ var ClientRoom = class {
       if (m.t === "bienvenida") {
         this.id = m.id;
         this.game = new Game(loadStadium(m.estadio), {});
+        this.snaps = [];
+        this.pending = [];
+        this.heard = this.now();
       } else if (m.t === "estadio" && this.game) {
         this.game.setStadium(loadStadium(m.estadio));
         this.snaps = [];
@@ -2536,6 +2577,10 @@ var ClientRoom = class {
       this.names.set(r.id, p.name);
       g.setTeam(r.id, r.team);
     }
+  }
+  /** Sin noticias del anfitrión hace rato: hay un corte en algún punto. */
+  get stale() {
+    return !!this.game && this.now() - this.heard > STALE_MS;
   }
   get me() {
     return this.game?.getPlayer(this.id);
@@ -2559,8 +2604,11 @@ var ClientRoom = class {
   onState(s) {
     const last2 = this.snaps[this.snaps.length - 1];
     if (last2 && s.tick <= last2.tick) return;
-    const t = this.now() - s.tick * TICK_MS;
+    this.heard = this.now();
+    const t = this.heard - s.tick * TICK_MS;
     this.offset = this.offset === null || Math.abs(t - this.offset) > 1e3 ? t : t < this.offset ? lerp2(this.offset, t, 0.3) : lerp2(this.offset, t, 0.02);
+    this.jitter = Math.max(t - this.offset, this.jitter * 0.985);
+    this.interp = lerp2(this.interp, Math.max(INTERP_MIN, Math.min(INTERP_MAX, 4 + this.jitter / TICK_MS)), 0.1);
     this.snaps.push(s);
     if (this.snaps.length > 40) this.snaps.shift();
     this.events.push(...s.events);
@@ -2637,7 +2685,7 @@ var ClientRoom = class {
   view(alpha = 1) {
     const g = this.game;
     if (!g || !this.snaps.length) return null;
-    const at = (this.now() - this.offset) / TICK_MS - INTERP_TICKS;
+    const at = (this.now() - this.offset) / TICK_MS - this.interp;
     let b = this.snaps.findIndex((s) => s.tick >= at);
     if (b < 0) b = this.snaps.length - 1;
     const B = this.snaps[b];
@@ -2675,6 +2723,7 @@ var ClientRoom = class {
     this.link.sendCtl({ t: "equipo", equipo });
   }
   close() {
+    if (!this.closed) this.link.sendCtl({ t: "me-voy" });
     this.closed = true;
     this.link.close();
   }
@@ -2858,7 +2907,8 @@ var HostSession = class {
   }
   close() {
     this.room.close();
-    setTimeout(() => this.sig.close(), 300);
+    this.sig.send({ t: "cerrar" });
+    this.sig.close();
   }
 };
 var ClientSession = class {
@@ -2884,7 +2934,6 @@ var ClientSession = class {
   }
   close() {
     this.room.close();
-    this.sig.close();
   }
 };
 
@@ -2895,7 +2944,7 @@ var el = (tag, props = {}, ...kids) => {
   n.append(...kids);
   return n;
 };
-var OFFLINE = !!globalThis.TEJO_SIN_RED || !/^https?:$/.test(location.protocol) || !globalThis.RTCPeerConnection;
+var OFFLINE = !!globalThis.TEJO_SIN_RED || !/^https?:$/.test(location.protocol);
 var FIELDS = ["c-tam", "c-lado", "c-nivel", "c-goles", "c-min", "c-equipo", "c-nombre", "c-sala"];
 var prefs = (() => {
   try {
@@ -3091,7 +3140,7 @@ async function openOnline() {
 async function refreshRooms() {
   try {
     if (browser?.ws?.readyState !== 1) {
-      browser = new Signaling(wsUrl());
+      browser = new Conn(wsUrl());
       browser.on("salas", ({ salas }) => {
         $("salas").replaceChildren(...salas.length ? salas.map((s) => {
           const b = el("button", { type: "button" }, el("span", { textContent: s.nombre }), el("small", { textContent: `${s.cancha} · ${s.jugadores}/${s.max}` }));
@@ -3110,6 +3159,10 @@ $("b-lista").addEventListener("click", () => {
   $("e-red").textContent = "";
   refreshRooms();
 });
+function forOnline(raw) {
+  if (JSON.stringify(raw).length > 2e5) throw new Error("Esa cancha pesa demasiado para jugar en línea (máximo 200 KB).");
+  return raw;
+}
 var busy = false;
 async function guard(fn) {
   if (busy) return;
@@ -3131,18 +3184,23 @@ async function guard(fn) {
 $("f-crear").addEventListener("submit", (e) => {
   e.preventDefault();
   guard(async () => {
-    const sig = await new Signaling(wsUrl()).connect();
-    const name = $("c-sala").value.trim() || `Sala de ${nick()}`;
+    const name = $("c-sala").value.trim() || "Sala abierta";
     const publica = $("c-publica").checked;
-    const clave = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
-    const code = await new Promise((ok, bad) => {
-      sig.on("creada", (m) => ok(m.sala)).on("error", (m) => bad(new Error(m.motivo)));
-      sig.send({ t: "crear", nombre: name, cancha: stadiumData(stadiumId).name, jugadores: 1, max: MAX_PLAYERS, publica, clave });
-    });
-    const room = new HostRoom({ stadium: sized(stadiumId, "c-tam"), hostName: nick(), seed: Math.random() * 2 ** 32 >>> 0, onChat: addChat });
+    const room = new HostRoom({ stadium: forOnline(sized(stadiumId, "c-tam")), hostName: nick(), seed: Math.random() * 2 ** 32 >>> 0, onChat: addChat });
     room.setLimits(+$("c-goles").value, +$("c-min").value);
-    let sent = "";
+    const sig = await new Conn(wsUrl()).connect();
     const describe = () => ({ nombre: name, cancha: room.game.stadium.name, jugadores: room.game.players.length, max: MAX_PLAYERS, publica });
+    let code;
+    try {
+      code = await hostRoom(sig, describe, {
+        onLink: (link) => room.addLink(link),
+        onState: (ok) => addChat({ texto: ok ? "Conexión recuperada." : "Se cortó la conexión con el servidor. Reconectando…" })
+      });
+    } catch (e2) {
+      sig.close();
+      throw e2;
+    }
+    let sent = "";
     room.onChange = () => {
       const ad = { t: "actualizar", ...describe() };
       if (JSON.stringify(ad) !== sent) {
@@ -3151,10 +3209,6 @@ $("f-crear").addEventListener("submit", (e) => {
       }
       onRoomChange();
     };
-    acceptPeers(sig, (link) => room.addLink(link));
-    keepRoom(sig, () => ({ t: "crear", sala: code, clave, ...describe() }), (ok) => addChat({
-      texto: ok ? "La sala volvió a aceptar jugadores." : "Se cortó el servidor de salas. El partido sigue; se está reconectando para que pueda entrar más gente."
-    }));
     enterRoom(new HostSession(room, sig), code, name);
     $("s-cancha").value = stadiumId;
     $("s-tam").value = $("c-tam").value;
@@ -3164,7 +3218,7 @@ $("f-crear").addEventListener("submit", (e) => {
 });
 function join(code) {
   guard(async () => {
-    const sig = await new Signaling(wsUrl()).connect();
+    const sig = await new Conn(wsUrl()).connect();
     let link;
     try {
       link = await joinRoom(sig, code);
@@ -3175,6 +3229,7 @@ function join(code) {
     const room = new ClientRoom({
       link,
       name: nick(),
+      pase: randomKey(),
       onChat: addChat,
       onChange: () => onRoomChange(),
       onBye: (why) => {
@@ -3269,10 +3324,16 @@ $("b-pausar").addEventListener("click", () => {
 });
 $("b-volver").addEventListener("click", () => inGame());
 $("b-irse").addEventListener("click", () => toMenu());
-for (const id of ["s-cancha", "s-tam"]) $(id).addEventListener("change", () => session.room.setStadium(sized($("s-cancha").value, "s-tam")));
+for (const id of ["s-cancha", "s-tam"]) $(id).addEventListener("change", () => {
+  try {
+    session.room.setStadium(forOnline(sized($("s-cancha").value, "s-tam")));
+  } catch (e) {
+    addChat({ texto: e.message });
+  }
+});
 for (const id of ["s-goles", "s-min"]) $(id).addEventListener("change", () => session.room.setLimits(+$("s-goles").value, +$("s-min").value));
 $("b-invitar").addEventListener("click", async () => {
-  const url = `${location.origin}${location.pathname}?sala=${roomInfo.code}`;
+  const url = `${location.origin}${location.pathname}#sala=${roomInfo.code}`;
   try {
     await navigator.clipboard.writeText(url);
     $("b-invitar").textContent = "Copiada";
@@ -3335,6 +3396,7 @@ function clockText(g) {
   return `${Math.floor(v / 60)}:${two(v % 60)}`;
 }
 function banner(g) {
+  if (session.kind === "client" && session.room.stale) return { title: "Reconectando…" };
   if (g.paused) return session.kind === "local" ? null : { title: "Pausa" };
   if (g.phase === PHASE.GOAL_SCORED && g.lastGoal) return goalText(g.lastGoal);
   if (g.phase === PHASE.GAME_OVER) return { title: `¡Ganó ${TEAM_NAME[g.winner]}!`, team: g.winner };
@@ -3377,10 +3439,11 @@ show("menu");
 startClock();
 requestAnimationFrame(loop);
 document.fonts?.load("800 20px Archivo");
-var invited = new URLSearchParams(location.search).get("sala");
+var invited = new URLSearchParams(location.hash.slice(1)).get("sala");
 if (invited && !OFFLINE) {
   setMode("red");
   $("c-codigo").value = invited.slice(0, 6);
+  history.replaceState(null, "", location.pathname);
 }
 globalThis.tejo = { get session() {
   return session;

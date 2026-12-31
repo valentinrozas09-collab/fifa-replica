@@ -1,6 +1,6 @@
 # Tejo FC
 
-Fútbol de discos 2D para el navegador: física determinista a 60 ticks, bots con roles tácticos y partidas en línea P2P por WebRTC.
+Fútbol de discos 2D para el navegador: física determinista a 60 ticks, bots con roles tácticos y partidas en línea que no exponen la IP de los jugadores.
 
 Es un juego original (nombre, equipos, canchas, gráficos y sonidos propios) construido sobre la especificación técnica del documento *Arquitectura y Réplica Técnica de HaxBall*. No usa código ni recursos de HaxBall y no tiene relación con ese juego.
 
@@ -36,7 +36,7 @@ El tamaño de cancha (Normal, Grande, Enorme o Gigante) se elige en el menú y v
 
 El repositorio trae `render.yaml` y `Dockerfile` listos. Los pasos, las variables y qué hacer si alguien no puede entrar están en [`docs/servidor.md`](docs/servidor.md).
 
-Al ser P2P, quien entra a una sala y su anfitrión pueden conocer la dirección IP del otro.
+Qué datos ve cada parte está en [`docs/privacidad.md`](docs/privacidad.md).
 
 ## Código
 
@@ -44,10 +44,10 @@ Al ser P2P, quien entra a una sala y su anfitrión pueden conocer la dirección 
 |---|---|---|
 | `src/core` | Física, estadios, reglas y máquina de estados | 2, 3, 4, 5 |
 | `src/ai` | Bots: percepción, táctica y control | 7 |
-| `src/net` | Protocolo binario, anfitrión, cliente y WebRTC | 6 |
+| `src/net` | Protocolo binario, anfitrión, cliente y conexión por el servidor | 6 |
 | `src/render` | Canvas 2D, cámara, pisos y sonido | 8 |
 | `src/ui` | Menú, sala, HUD y controles | 8 |
-| `server` | Archivos estáticos y señalización | 6 |
+| `server` | Archivos estáticos, salas y retransmisión | 6 |
 
 `docs/especificacion.md` detalla cómo se cumple cada punto y qué se resolvió distinto.
 `stadiums/ejemplo.json` sirve de base para crear canchas e importarlas desde el menú.

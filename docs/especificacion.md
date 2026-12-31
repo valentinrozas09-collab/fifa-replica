@@ -13,7 +13,7 @@
 | 4.1 | Máscaras de bits | `canCollide` | exigidas en ambos sentidos |
 | 5 | Máquina de seis estados, gol de oro | `core/game.js` `step` | recorrido completo |
 | 5.1 | Gol por cruce de segmentos | `checkGoal` | gol a 80 px/tick |
-| 6 | Estrella P2P, señalización WebSocket, dos DataChannel | `net/rtc.js`, `server/` | sala real en Chromium |
+| 6 | Estrella con autoridad del anfitrión, a través del servidor (ver abajo) | `net/relay.js`, `server/` | sala real en Chromium |
 | 6.1 | Autoridad del anfitrión, predicción, reconciliación, interpolación, binario | `net/host.js`, `net/client.js`, `net/protocol.js` | 120 ms ± 40 ms con 10 % de pérdida |
 | 7 | Bots con la misma entrada que una persona, tres capas, cuatro niveles | `ai/bots.js` | juego en todas las canchas |
 | 8 | Orden de pintado, halo propio, cámara 70/30 | `render/renderer.js` | capturas |
@@ -29,6 +29,7 @@
 
 ## Distinto a propósito
 
+- **Sin WebRTC.** La sección 6 propone conexión directa entre navegadores, que muestra a cada jugador la IP del otro. Por decisión de privacidad, el partido pasa por el servidor. Se pierde algo de respuesta y se gana que funcione en redes que bloquean conexiones directas. La interpolación se alarga sola cuando la red llega a los saltos.
 - Nombre, canchas, dibujo de tejos y pelota, y sonidos son propios. Los equipos son Red y Blue, en tonos propios y no los de la paleta sugerida en la sección 8.
 - **Correr.** Un sexto bit de entrada multiplica la aceleración por 1,5: la velocidad máxima pasa de 2,4 a 3,6 px/tick. Sigue entrando en un byte.
 - **Patada cargada.** El documento patea al apretar, con impulso fijo de 5. Acá se carga al mantener y sale al soltar, de 5 a 11 en un segundo. Tras soltar quedan 8 ticks de margen por si la pelota está llegando. Mientras se carga rige la aceleración reducida del documento (0,07).
@@ -37,6 +38,5 @@
 
 ## Límites conocidos
 
-- Si el anfitrión se va, la partida termina: no hay migración de anfitrión.
-- Sin TURN propio, algunas redes corporativas o móviles no van a poder conectarse.
+- Si el anfitrión se va, la partida termina: no hay migración de anfitrión. Un corte breve sí se recupera: la sala lo espera 30 segundos y a cada invitado se le guarda el lugar 25.
 - El anfitrión tiene ventaja de latencia y su navegador es la autoridad: el modelo no impide trampas de quien aloja.

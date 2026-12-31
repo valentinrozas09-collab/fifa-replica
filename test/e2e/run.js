@@ -1,4 +1,4 @@
-// Prueba de punta a punta en Chromium: partido local, sala WebRTC real y archivo único.
+// Prueba de punta a punta en Chromium: partido local, sala en línea real y archivo único.
 // Requiere Playwright instalado en la máquina. Uso: npm run test:e2e [carpeta-de-capturas]
 import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
@@ -8,7 +8,7 @@ import { createServer } from '../../server/index.js';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
 const shots = process.argv[2];
-const srv = createServer({ ice: [] });
+const srv = createServer();
 await new Promise((r) => srv.listen(0, r));
 const url = `http://localhost:${srv.address().port}/`;
 const browser = await chromium.launch();
@@ -18,6 +18,10 @@ const open = async (target, opts = {}, offlineOk = false) => {
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => m.type() === 'error' && !(offlineOk && /WebSocket/.test(m.text())) && errors.push(m.text()));
+  // Privacidad: nadie crea conexiones directas ni recibe una IP.
+  await page.addInitScript(() => { globalThis.RTCPeerConnection = class { constructor() { throw new Error('se intentó una conexión directa'); } }; });
+  page.on('request', (r) => { if (!r.url().startsWith(new URL(target).origin) && !/^(data|blob|file):/.test(r.url())) errors.push('pedido a otro sitio: ' + r.url()); });
+  page.on('websocket', (ws) => ws.on('framereceived', ({ payload }) => { if (/(\d{1,3}\.){3}\d{1,3}/.test(String(payload))) errors.push('IP recibida: ' + payload); }));
   await page.goto(target);
   await page.waitForFunction(() => globalThis.tejo?.session);
   return page;
@@ -80,7 +84,7 @@ const checks = {
     assert.deepEqual(await p.evaluate(() => tejo.session.game.score), [0, 0, 0]);
   },
 
-  async 'en línea: sala, invitación, chat, partido y salida del anfitrión (WebRTC real)'() {
+  async 'en línea: sala, invitación, chat, partido y salida del anfitrión sin conexión directa'() {
     const h = await open(url);
     await h.click('#t-red');
     await h.fill('#c-nombre', 'Ana');
@@ -88,7 +92,7 @@ const checks = {
     await h.click('#f-crear .principal');
     await h.waitForSelector('#sala:not([hidden])');
     const code = (await h.textContent('#s-info')).match(/Código (\w{6})/)[1];
-    const c = await open(`${url}?sala=${code}`);
+    const c = await open(`${url}#sala=${code}`);
     await c.waitForSelector('#salas button');
     assert.match(await c.textContent('#salas'), /Los viernes/);
     await c.fill('#c-nombre', '<b>Beto</b>');
@@ -128,8 +132,8 @@ const checks = {
     assert.match(await c.textContent('#e-red'), /cerró la sala/);
   },
 
-  async 'reinicio del servidor: el partido sigue y la sala vuelve con el mismo código'() {
-    let own = createServer({ ice: [] });
+  async 'reinicio del servidor: la sala y el invitado vuelven solos a su lugar'() {
+    let own = createServer();
     await new Promise((r) => own.listen(0, r));
     const { port } = own.address();
     const at = `http://localhost:${port}/`;
@@ -139,22 +143,29 @@ const checks = {
     await h.waitForSelector('#sala:not([hidden])');
     const code = (await h.textContent('#s-info')).match(/Código (\w{6})/)[1];
     const enter = async () => {
-      const c = await open(`${at}?sala=${code}`, {}, true);
+      const c = await open(`${at}#sala=${code}`, {}, true);
       await c.click('#f-codigo button');
       await c.waitForSelector('#s-equipos footer button', { timeout: 25000 });
       return c;
     };
-    const first = await enter();
+    const c = await enter();
+    await c.click('#s-equipos > div:nth-child(3) footer button');
+    await h.waitForFunction(() => tejo.session.game.players[1]?.team === 2);
+    const id = await c.evaluate(() => tejo.session.meId);
     await h.click('#b-empezar');
+    await phase(c, 2);
     own.stop();
-    await h.waitForFunction(() => /reconectando/.test(document.getElementById('c-log').textContent));
-    const tick = await first.evaluate(() => tejo.session.game.tick);
-    await first.waitForFunction((t) => tejo.session.game.tick > t + 30, tick); // el partido no depende del servidor
-    own = createServer({ ice: [] });
+    await c.waitForFunction(() => tejo.session.room.stale);
+    await snap(c, 'reconectando');
+    own = createServer();
     await new Promise((r) => own.listen(port, r));
-    await h.waitForFunction(() => /volvió a aceptar/.test(document.getElementById('c-log').textContent), null, { timeout: 20000 });
-    await enter();
-    assert.equal(await h.evaluate(() => tejo.session.game.players.length), 3);
+    await h.waitForFunction(() => /volvió/.test(document.getElementById('c-log').textContent), null, { timeout: 25000 });
+    await c.waitForFunction(() => !tejo.session.room.stale && tejo.session.room.snaps.length > 5);
+    assert.equal(await c.evaluate(() => tejo.session.meId), id, 'conserva su lugar');
+    const y = (await me(c)).y;
+    await c.keyboard.down('ArrowDown');
+    await h.waitForFunction(([n, v]) => tejo.session.game.getPlayer(n).disc.y > v + 15, [id, y]);
+    await c.keyboard.up('ArrowDown');
     await h.close();
     own.stop();
   },

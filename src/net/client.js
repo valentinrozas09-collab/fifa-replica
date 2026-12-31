@@ -4,11 +4,14 @@ import { loadStadium } from '../core/stadium.js';
 import { TICK_MS, PHASE, CHARGE_TICKS } from '../core/constants.js';
 import { MSG, encodeInputs, decodeState, encodePing } from './protocol.js';
 
-const INTERP_TICKS = 5; // cuánto en el pasado se ve lo remoto (~83 ms)
+// Cuánto en el pasado se ve lo remoto: ~83 ms, y más si la red llega a los saltos.
+const INTERP_MIN = 5;
+const INTERP_MAX = 15;
+const STALE_MS = 1500;
 const lerp = (a, b, t) => a + (b - a) * t;
 
 export class ClientRoom {
-  constructor({ link, name, now = () => performance.now(), onChange = () => {}, onChat = () => {}, onBye = () => {} }) {
+  constructor({ link, name, now = () => performance.now(), onChange = () => {}, onChat = () => {}, onBye = () => {}, pase = '' }) {
     Object.assign(this, { link, now, onChange, onChat, onBye });
     this.id = 0;
     this.game = null; // réplica con el mundo predicho
@@ -16,6 +19,9 @@ export class ClientRoom {
     this.pending = []; // entradas sin confirmar
     this.snaps = [];
     this.offset = null; // reloj local − reloj del anfitrión
+    this.jitter = 0;
+    this.interp = INTERP_MIN;
+    this.heard = 0;
     this.err = { x: 0, y: 0 };
     this.ping = 0;
     this.events = [];
@@ -24,7 +30,9 @@ export class ClientRoom {
     link.onCtl = (m) => this.onCtl(m);
     link.onFast = (b) => this.onFast(b);
     link.onClose = () => this.bye('Se perdió la conexión con el anfitrión.');
-    link.sendCtl({ t: 'hola', nombre: name });
+    const hello = () => link.sendCtl({ t: 'hola', nombre: name, pase });
+    link.onBack = hello; // tras un corte, se presenta de nuevo con el mismo pase
+    hello();
   }
 
   bye(reason) {
@@ -39,6 +47,9 @@ export class ClientRoom {
       if (m.t === 'bienvenida') {
         this.id = m.id;
         this.game = new Game(loadStadium(m.estadio), {});
+        this.snaps = [];
+        this.pending = [];
+        this.heard = this.now();
       } else if (m.t === 'estadio' && this.game) {
         this.game.setStadium(loadStadium(m.estadio));
         this.snaps = [];
@@ -63,6 +74,9 @@ export class ClientRoom {
     }
   }
 
+  /** Sin noticias del anfitrión hace rato: hay un corte en algún punto. */
+  get stale() { return !!this.game && this.now() - this.heard > STALE_MS; }
+
   get me() { return this.game?.getPlayer(this.id); }
 
   onFast(buf) {
@@ -81,9 +95,12 @@ export class ClientRoom {
   onState(s) {
     const last = this.snaps[this.snaps.length - 1];
     if (last && s.tick <= last.tick) return; // llegó tarde o repetido
-    const t = this.now() - s.tick * TICK_MS;
+    this.heard = this.now();
+    const t = this.heard - s.tick * TICK_MS;
     // El reloj sigue rápido al paquete más veloz y se relaja lento: ignora los picos de red.
     this.offset = this.offset === null || Math.abs(t - this.offset) > 1000 ? t : t < this.offset ? lerp(this.offset, t, 0.3) : lerp(this.offset, t, 0.02);
+    this.jitter = Math.max(t - this.offset, this.jitter * 0.985);
+    this.interp = lerp(this.interp, Math.max(INTERP_MIN, Math.min(INTERP_MAX, 4 + this.jitter / TICK_MS)), 0.1);
     this.snaps.push(s);
     if (this.snaps.length > 40) this.snaps.shift();
     this.events.push(...s.events);
@@ -148,7 +165,7 @@ export class ClientRoom {
   view(alpha = 1) {
     const g = this.game;
     if (!g || !this.snaps.length) return null;
-    const at = (this.now() - this.offset) / TICK_MS - INTERP_TICKS;
+    const at = (this.now() - this.offset) / TICK_MS - this.interp;
     let b = this.snaps.findIndex((s) => s.tick >= at);
     if (b < 0) b = this.snaps.length - 1;
     const B = this.snaps[b];
@@ -181,5 +198,9 @@ export class ClientRoom {
 
   chat(texto) { this.link.sendCtl({ t: 'chat', texto }); }
   setTeam(equipo) { this.link.sendCtl({ t: 'equipo', equipo }); }
-  close() { this.closed = true; this.link.close(); }
+  close() {
+    if (!this.closed) this.link.sendCtl({ t: 'me-voy' });
+    this.closed = true;
+    this.link.close();
+  }
 }

@@ -7,7 +7,7 @@ import { encodeInputs, decodeInputs, encodeState, decodeState } from '../src/net
 import { stadiumById } from '../src/core/stadiums.js';
 import { makeRng } from '../src/ai/bots.js';
 import { IN, PHASE, TICK_MS } from '../src/core/constants.js';
-import { createServer, turnServer } from '../server/index.js';
+import { createServer } from '../server/index.js';
 import { playing } from './helpers.js';
 
 /** Par de enlaces en memoria con reloj virtual, latencia, variación y pérdida. */
@@ -41,7 +41,7 @@ function online(net) {
   const host = new HostRoom({ stadium: stadiumById('club').data, hostName: 'Ana' });
   const [a, b] = w.pair();
   host.addLink(a);
-  const client = new ClientRoom({ link: b, name: 'Beto', now: () => w.t });
+  const client = new ClientRoom({ link: b, name: 'Beto', pase: 'p'.repeat(32), now: () => w.t });
   const step = (n, hi = 0, ci = 0) => {
     for (let i = 0; i < n; i++) {
       w.advance();
@@ -129,61 +129,49 @@ test('un cliente tramposo no puede acelerar mandando entradas de más', () => {
   assert.ok(max <= 2.41, `avanzó ${max}`);
 });
 
-test('salir de la sala limpia el plantel', () => {
-  const { host, client } = online({});
-  const [peer] = host.peers.values();
-  peer.link.onClose();
+test('corte: el lugar se guarda, vuelve quien tiene el pase y se libera si no vuelve', () => {
+  const { host, client, w, step } = online({});
+  step(80);
+  const id = client.id;
+  const x = client.me.disc.x;
+  const cut = () => [...host.peers.values()][0].link.onClose();
+  cut();
+  step(100);
+  assert.ok(host.game.getPlayer(id), 'el lugar sigue reservado');
+  assert.ok(!host.game.getPlayer(id).pase, 'el pase no queda a la vista');
+
+  const [a, b] = w.pair();
+  host.addLink(a);
+  const other = new ClientRoom({ link: b, name: 'Beto', pase: 'z'.repeat(32), now: () => w.t });
+  step(5);
+  assert.notEqual(other.id, id, 'otra persona no puede ocuparlo');
+
+  const [c, d] = w.pair();
+  host.addLink(c);
+  const back = new ClientRoom({ link: d, name: 'Beto', pase: 'p'.repeat(32), now: () => w.t });
+  for (let i = 0; i < 20; i++) { back.tick(IN.RIGHT); step(1); }
+  assert.equal(back.id, id);
+  assert.ok(host.game.getPlayer(id).disc.x > x, 'vuelve a jugar');
+
+  host.peers.get(id).link.onClose();
+  step(1600);
+  assert.equal(host.game.getPlayer(id), undefined);
+});
+
+test('salir a propósito libera el lugar enseguida', () => {
+  const { host, client, step } = online({});
+  client.close();
+  step(3);
   assert.equal(host.game.getPlayer(client.id), undefined);
-  assert.equal(host.peers.size, 0);
 });
 
-test('servidor: sala, listado, señalización y archivos permitidos', async (t) => {
-  const srv = createServer({ ice: [] });
-  await new Promise((r) => srv.listen(0, r));
-  t.after(() => srv.stop());
-  const base = `localhost:${srv.address().port}`;
-  const open = async () => {
-    const ws = new WebSocket(`ws://${base}`);
-    const box = [], wait = [];
-    ws.on('message', (d) => { const m = JSON.parse(d); const i = wait.findIndex((x) => x.t === m.t); i < 0 ? box.push(m) : wait.splice(i, 1)[0].ok(m); });
-    ws.next = (type) => { const i = box.findIndex((m) => m.t === type); return i >= 0 ? Promise.resolve(box.splice(i, 1)[0]) : new Promise((ok) => wait.push({ t: type, ok })); };
-    ws.tx = (m) => ws.send(JSON.stringify(m));
-    await ws.next('config');
-    return ws;
-  };
-  const h = await open(), g = await open();
-  h.tx({ t: 'crear', nombre: 'Potrero', cancha: 'Club', jugadores: 1, max: 4 });
-  const { sala } = await h.next('creada');
-  assert.match(sala, /^[A-Z2-9]{6}$/);
-  g.tx({ t: 'listar' });
-  assert.equal((await g.next('salas')).salas[0].nombre, 'Potrero');
-  g.tx({ t: 'entrar', sala });
-  const { id } = await h.next('entra');
-  h.tx({ t: 'senal', para: id, dato: { x: 1 } });
-  assert.deepEqual((await g.next('senal')).dato, { x: 1 });
-  g.tx({ t: 'senal', dato: { y: 2 } });
-  assert.deepEqual(await h.next('senal'), { t: 'senal', de: id, dato: { y: 2 } });
-  g.tx({ t: 'constructor' }); g.send('basura');
-  const bad = await open();
-  bad.tx({ t: 'entrar', sala: 'NOPE99' });
-  assert.match((await bad.next('error')).motivo, /no existe/);
-  h.close();
-  await new Promise((r) => setTimeout(r, 50));
-  g.tx({ t: 'listar' });
-  assert.deepEqual((await g.next('salas')).salas, []);
-
-  assert.equal((await fetch(`http://${base}/src/core/game.js`)).status, 200);
-  for (const p of ['/package.json', '/server/index.js', '/src/..%2f..%2fpackage.json', '/.git/config']) {
-    assert.equal((await fetch(`http://${base}${p}`)).status, 404, p);
-  }
-});
-
-/** Cliente mínimo de señalización para probar el servidor. */
+/** Cliente mínimo para probar el servidor. Guarda todo lo que recibe. */
 async function signal(srv, opts) {
   const ws = new WebSocket(`ws://localhost:${srv.address().port}`, opts);
   const box = [];
   let wake = () => {};
-  ws.on('message', (d) => { box.push(JSON.parse(d)); wake(); });
+  ws.seen = [];
+  ws.on('message', (d, bin) => { ws.seen.push(d.toString('latin1')); box.push(bin ? { t: 'bin', d } : JSON.parse(d)); wake(); });
   ws.next = async (t) => {
     for (;;) {
       const i = box.findIndex((m) => m.t === t);
@@ -196,33 +184,95 @@ async function signal(srv, opts) {
   return ws;
 }
 const serve = async (t, opts) => {
-  const srv = createServer({ ice: [], ...opts });
+  const srv = createServer(opts);
   await new Promise((r) => srv.listen(0, r));
   t.after(() => srv.stop());
   return srv;
 };
+const clave = 'c'.repeat(32);
+const pausa = (ms) => new Promise((r) => setTimeout(r, ms));
 
-test('servidor: el anfitrión recupera su código con la clave; otro no puede quedárselo', async (t) => {
+test('servidor: retransmite control y datos sin revelar ninguna IP', async (t) => {
+  const srv = await serve(t, { trustProxy: true });
+  const as = (ip) => signal(srv, { headers: { 'x-forwarded-for': ip } });
+  const h = await as('203.0.113.7'), g = await as('198.51.100.9'), o = await as('192.0.2.5');
+  h.tx({ t: 'crear', nombre: 'Potrero', cancha: 'Club', jugadores: 1, max: 4, clave });
+  const { sala, invitados } = await h.next('creada');
+  assert.match(sala, /^[A-Z2-9]{6}$/);
+  assert.deepEqual(invitados, []);
+  g.tx({ t: 'listar' });
+  const [r] = (await g.next('salas')).salas;
+  assert.deepEqual(Object.keys(r).sort(), ['cancha', 'id', 'jugadores', 'max', 'nombre'], 'la lista no lleva claves ni conexiones');
+  g.tx({ t: 'entrar', sala });
+  const { id } = await h.next('entra');
+  await g.next('dentro');
+  g.tx({ t: 'ctl', dato: { t: 'hola' } });
+  assert.deepEqual(await h.next('ctl'), { t: 'ctl', de: id, dato: { t: 'hola' } });
+  h.tx({ t: 'ctl', para: id, dato: { x: 1 } });
+  assert.deepEqual((await g.next('ctl')).dato, { x: 1 });
+  g.send(Buffer.from([1, 2, 3]));
+  const up = (await h.next('bin')).d;
+  assert.deepEqual([up.readUInt32BE(0), ...up.subarray(4)], [id, 1, 2, 3]);
+  h.send(Buffer.concat([up.subarray(0, 4), Buffer.from([9, 8])]));
+  assert.deepEqual([...(await g.next('bin')).d], [9, 8]);
+
+  // Un tercero no puede hablar en una sala ajena, ni un invitado hacer de anfitrión.
+  o.tx({ t: 'ctl', para: id, dato: { x: 2 } }); o.send(up); g.tx({ t: 'echar', id }); g.tx({ t: 'cerrar' });
+  g.tx({ t: 'constructor' }); g.send('basura'); g.tx({ t: 'ctl', dato: { x: 'a'.repeat(5000) } });
+  await pausa(60);
+  g.tx({ t: 'ctl', dato: { sigo: 1 } });
+  assert.deepEqual((await h.next('ctl')).dato, { sigo: 1 });
+
+  g.close();
+  assert.equal((await h.next('sale')).id, id);
+  const all = [...h.seen, ...g.seen, ...o.seen].join('\n');
+  assert.doesNotMatch(all, /203\.0\.113|198\.51\.100|192\.0\.2|127\.0\.0\.1|::1/);
+});
+
+test('servidor: archivos permitidos y nada más', async (t) => {
   const srv = await serve(t);
-  const clave = 'c'.repeat(32);
-  const a = await signal(srv);
+  const base = `http://localhost:${srv.address().port}`;
+  assert.equal((await fetch(`${base}/src/core/game.js`)).status, 200);
+  for (const p of ['/package.json', '/server/index.js', '/src/..%2f..%2fpackage.json', '/.git/config']) {
+    assert.equal((await fetch(base + p)).status, 404, p);
+  }
+});
+
+test('servidor: la sala espera al anfitrión, que la recupera solo con su clave', async (t) => {
+  const srv = await serve(t);
+  const a = await signal(srv), g = await signal(srv);
   a.tx({ t: 'crear', nombre: 'Uno', clave });
   const { sala } = await a.next('creada');
+  g.tx({ t: 'entrar', sala });
+  const { id } = await a.next('entra');
   const thief = await signal(srv);
   thief.tx({ t: 'crear', nombre: 'Falsa', sala, clave: 'x'.repeat(32) });
   assert.match((await thief.next('error')).motivo, /en uso/);
-  const b = await signal(srv); // la conexión vieja sigue colgada
-  b.tx({ t: 'crear', nombre: 'Uno', sala, clave });
-  assert.equal((await b.next('creada')).sala, sala);
   a.close();
-  await new Promise((r) => setTimeout(r, 50));
-  const g = await signal(srv);
-  g.tx({ t: 'entrar', sala });
-  await b.next('entra'); // cerrar la vieja no borró la nueva
+  await pausa(50);
+  thief.tx({ t: 'entrar', sala });
+  assert.match((await thief.next('error')).motivo, /reconectando/);
+  const b = await signal(srv);
+  b.tx({ t: 'crear', nombre: 'Uno', sala, clave });
+  assert.deepEqual(await b.next('creada'), { t: 'creada', sala, invitados: [id] });
+  g.tx({ t: 'ctl', dato: { x: 1 } });
+  assert.equal((await b.next('ctl')).de, id);
+  b.tx({ t: 'cerrar' });
+  await g.next('cerrada');
   const again = await serve(t); // reinicio: memoria vacía, mismo código
   const c = await signal(again);
   c.tx({ t: 'crear', nombre: 'Uno', sala, clave });
   assert.equal((await c.next('creada')).sala, sala);
+});
+
+test('servidor: si el anfitrión no vuelve, la sala se cierra', async (t) => {
+  const srv = await serve(t, { graceMs: 100 });
+  const a = await signal(srv), g = await signal(srv);
+  a.tx({ t: 'crear', nombre: 'Uno', clave });
+  g.tx({ t: 'entrar', sala: (await a.next('creada')).sala });
+  await g.next('dentro');
+  a.close();
+  await g.next('cerrada');
 });
 
 test('servidor: rechaza otros sitios y cuenta conexiones por IP real detrás de un proxy', async (t) => {
@@ -233,12 +283,7 @@ test('servidor: rechaza otros sitios y cuenta conexiones por IP real detrás de 
   await Promise.all(Array.from({ length: 40 }, () => from('203.0.113.1')));
   const extra = await from('203.0.113.1');
   assert.equal(await new Promise((r) => extra.on('close', r)), 1013);
-  await (await from('203.0.113.2')).next('config'); // otra persona entra sin problema
-});
-
-test('credencial TURN: vence en un día y se firma con el secreto', () => {
-  const c = turnServer(['turn:x'], 'secreto', 1_000_000_000);
-  assert.equal(c.username, '1086400:tejo');
-  assert.match(c.credential, /^[A-Za-z0-9+/]{27}=$/);
-  assert.notEqual(c.credential, turnServer(['turn:x'], 'otro', 1_000_000_000).credential);
+  const other = await from('203.0.113.2'); // otra persona entra sin problema
+  other.tx({ t: 'listar' });
+  await other.next('salas');
 });

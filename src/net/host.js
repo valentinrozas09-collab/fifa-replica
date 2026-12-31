@@ -7,6 +7,7 @@ import { MSG, ACK_OFFSET, encodeState, decodeInputs, encodePing } from './protoc
 
 const SNAPSHOT_EVERY = 2; // ticks -> 30 por segundo
 const MAX_QUEUE = 8;
+const AWAY_TICKS = 1500; // 25 s para volver tras un corte sin perder el lugar
 export const MAX_PLAYERS = 24;
 const clean = (s, n) => String(s ?? '').replace(/[\p{C}]/gu, '').trim().slice(0, n);
 
@@ -16,6 +17,7 @@ export class HostRoom {
     this.game = new Game(loadStadium(stadium), {});
     this.squad = new BotSquad(this.game, seed);
     this.peers = new Map(); // idJugador -> {link, queue, ack, tokens}
+    this.away = new Map(); // idJugador -> {pase, ticks} de quien perdió la conexión
     this.onChange = onChange;
     this.onChat = onChat;
     this.pendingEvents = [];
@@ -39,14 +41,44 @@ export class HostRoom {
     if (!peer.id || !this.peers.has(peer.id)) return;
     const p = this.game.getPlayer(peer.id);
     this.peers.delete(peer.id);
-    this.game.removePlayer(peer.id);
-    this.say(`${p?.name ?? 'Alguien'} salió de la sala.`);
+    if (p && peer.pase && !peer.bye) {
+      p.input = 0;
+      this.away.set(p.id, { pase: peer.pase, ticks: AWAY_TICKS });
+      return this.say(`${p.name} perdió la conexión. Se le guarda el lugar unos segundos.`);
+    }
+    this.remove(peer.id);
+  }
+
+  remove(id) {
+    const p = this.game.getPlayer(id);
+    this.away.delete(id);
+    if (!p) return;
+    this.game.removePlayer(id);
+    this.say(`${p.name} salió de la sala.`);
     this.sync();
+  }
+
+  /** Quien vuelve presenta su pase secreto y recupera su lugar. */
+  returning(pase) {
+    if (!pase) return 0;
+    for (const [id, a] of this.away) if (a.pase === pase) { this.away.delete(id); return id; }
+    for (const [id, old] of this.peers) if (old.pase === pase) { this.peers.delete(id); old.id = 0; return id; }
+    return 0;
   }
 
   onCtl(peer, m) {
     if (!m || typeof m !== 'object') return;
     if (m.t === 'hola' && !peer.id) {
+      const pase = clean(m.pase, 64);
+      peer.pase = pase.length >= 16 ? pase : '';
+      const back = this.returning(peer.pase);
+      if (back) {
+        peer.id = back;
+        this.peers.set(back, peer);
+        peer.link.sendCtl({ t: 'bienvenida', id: back, estadio: this.stadiumRaw });
+        this.say(`${this.game.getPlayer(back).name} volvió.`);
+        return this.sync();
+      }
       const id = this.freeId();
       if (this.game.players.length >= MAX_PLAYERS || !id) {
         peer.link.sendCtl({ t: 'chau', motivo: 'La sala está llena.' });
@@ -60,6 +92,7 @@ export class HostRoom {
       return this.sync();
     }
     if (!peer.id) return;
+    if (m.t === 'me-voy') { peer.bye = true; return this.drop(peer); }
     if (peer.tokens < 1) return; // límite de mensajes por segundo
     peer.tokens--;
     if (m.t === 'equipo' && [SPEC, RED, BLUE].includes(m.equipo)) this.setTeam(peer.id, m.equipo);
@@ -109,10 +142,12 @@ export class HostRoom {
     if (id === this.me.id) return;
     const peer = this.peers.get(id);
     if (peer) {
+      peer.bye = true;
       peer.link.sendCtl({ t: 'chau', motivo: 'El anfitrión te sacó de la sala.' });
       this.drop(peer);
       setTimeout(() => peer.link.close(), 200);
     } else {
+      this.away.delete(id);
       this.game.removePlayer(id);
       this.sync();
     }
@@ -153,6 +188,7 @@ export class HostRoom {
   tick(localInput) {
     const g = this.game;
     this.me.input = localInput;
+    for (const [id, a] of this.away) if (--a.ticks <= 0) this.remove(id);
     for (const [id, peer] of this.peers) {
       peer.tokens = Math.min(8, peer.tokens + 4 / 60);
       const p = g.getPlayer(id);

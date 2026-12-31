@@ -55,7 +55,7 @@ export class HostSession {
   tick([a]) { this.room.tick(a); }
   view(alpha) { return gameView(this.game, alpha); }
   takeEvents() { return this.game.events.splice(0); }
-  close() { this.room.close(); setTimeout(() => this.sig.close(), 300); }
+  close() { this.room.close(); this.sig.send({ t: 'cerrar' }); this.sig.close(); }
 }
 
 export class ClientSession {
@@ -65,5 +65,5 @@ export class ClientSession {
   tick([a]) { this.room.tick(a); }
   view(alpha) { return this.room.view(alpha); }
   takeEvents() { return this.room.events.splice(0); }
-  close() { this.room.close(); this.sig.close(); }
+  close() { this.room.close(); }
 }

@@ -4,7 +4,7 @@ import { STADIUMS } from '../core/stadiums.js';
 import { Renderer, goalText } from '../render/renderer.js';
 import { paintFloor } from '../render/floors.js';
 import { Sound } from '../render/audio.js';
-import { Signaling, acceptPeers, joinRoom, keepRoom } from '../net/rtc.js';
+import { Conn, hostRoom, joinRoom, randomKey } from '../net/relay.js';
 import { HostRoom, MAX_PLAYERS } from '../net/host.js';
 import { ClientRoom } from '../net/client.js';
 import { Input } from './input.js';
@@ -12,7 +12,7 @@ import { LocalSession, HostSession, ClientSession } from './sessions.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
-const OFFLINE = !!globalThis.TEJO_SIN_RED || !/^https?:$/.test(location.protocol) || !globalThis.RTCPeerConnection;
+const OFFLINE = !!globalThis.TEJO_SIN_RED || !/^https?:$/.test(location.protocol);
 
 // ---------- preferencias ----------
 const FIELDS = ['c-tam', 'c-lado', 'c-nivel', 'c-goles', 'c-min', 'c-equipo', 'c-nombre', 'c-sala'];
@@ -187,7 +187,7 @@ async function openOnline() {
 async function refreshRooms() {
   try {
     if (browser?.ws?.readyState !== 1) {
-      browser = new Signaling(wsUrl());
+      browser = new Conn(wsUrl());
       browser.on('salas', ({ salas }) => {
         $('salas').replaceChildren(...(salas.length ? salas.map((s) => {
           const b = el('button', { type: 'button' }, el('span', { textContent: s.nombre }), el('small', { textContent: `${s.cancha} · ${s.jugadores}/${s.max}` }));
@@ -202,6 +202,12 @@ async function refreshRooms() {
 }
 $('b-lista').addEventListener('click', () => { $('e-red').textContent = ''; refreshRooms(); });
 
+/** La cancha viaja por el servidor a cada invitado: se limita su tamaño. */
+function forOnline(raw) {
+  if (JSON.stringify(raw).length > 200_000) throw new Error('Esa cancha pesa demasiado para jugar en línea (máximo 200 KB).');
+  return raw;
+}
+
 let busy = false;
 async function guard(fn) {
   if (busy) return;
@@ -214,27 +220,26 @@ async function guard(fn) {
 $('f-crear').addEventListener('submit', (e) => {
   e.preventDefault();
   guard(async () => {
-    const sig = await new Signaling(wsUrl()).connect();
-    const name = $('c-sala').value.trim() || `Sala de ${nick()}`;
+    // El nombre de la sala es público: por defecto no incluye el del jugador.
+    const name = $('c-sala').value.trim() || 'Sala abierta';
     const publica = $('c-publica').checked;
-    const clave = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
-    const code = await new Promise((ok, bad) => {
-      sig.on('creada', (m) => ok(m.sala)).on('error', (m) => bad(new Error(m.motivo)));
-      sig.send({ t: 'crear', nombre: name, cancha: stadiumData(stadiumId).name, jugadores: 1, max: MAX_PLAYERS, publica, clave });
-    });
-    const room = new HostRoom({ stadium: sized(stadiumId, 'c-tam'), hostName: nick(), seed: (Math.random() * 2 ** 32) >>> 0, onChat: addChat });
+    const room = new HostRoom({ stadium: forOnline(sized(stadiumId, 'c-tam')), hostName: nick(), seed: (Math.random() * 2 ** 32) >>> 0, onChat: addChat });
     room.setLimits(+$('c-goles').value, +$('c-min').value);
-    let sent = '';
+    const sig = await new Conn(wsUrl()).connect();
     const describe = () => ({ nombre: name, cancha: room.game.stadium.name, jugadores: room.game.players.length, max: MAX_PLAYERS, publica });
+    let code;
+    try {
+      code = await hostRoom(sig, describe, {
+        onLink: (link) => room.addLink(link),
+        onState: (ok) => addChat({ texto: ok ? 'Conexión recuperada.' : 'Se cortó la conexión con el servidor. Reconectando…' }),
+      });
+    } catch (e) { sig.close(); throw e; }
+    let sent = '';
     room.onChange = () => {
       const ad = { t: 'actualizar', ...describe() };
       if (JSON.stringify(ad) !== sent) { sent = JSON.stringify(ad); sig.send(ad); }
       onRoomChange();
     };
-    acceptPeers(sig, (link) => room.addLink(link));
-    keepRoom(sig, () => ({ t: 'crear', sala: code, clave, ...describe() }), (ok) => addChat({
-      texto: ok ? 'La sala volvió a aceptar jugadores.' : 'Se cortó el servidor de salas. El partido sigue; se está reconectando para que pueda entrar más gente.',
-    }));
     enterRoom(new HostSession(room, sig), code, name);
     $('s-cancha').value = stadiumId;
     $('s-tam').value = $('c-tam').value;
@@ -245,11 +250,11 @@ $('f-crear').addEventListener('submit', (e) => {
 
 function join(code) {
   guard(async () => {
-    const sig = await new Signaling(wsUrl()).connect();
+    const sig = await new Conn(wsUrl()).connect();
     let link;
     try { link = await joinRoom(sig, code); } catch (e) { sig.close(); throw e; }
     const room = new ClientRoom({
-      link, name: nick(), onChat: addChat, onChange: () => onRoomChange(),
+      link, name: nick(), pase: randomKey(), onChat: addChat, onChange: () => onRoomChange(),
       onBye: (why) => { if (session?.room === room) toMenu(why); },
     });
     enterRoom(new ClientSession(room, sig), code, 'Sala ' + code);
@@ -334,10 +339,12 @@ $('b-empezar').addEventListener('click', () => (session.game.running ? session.r
 $('b-pausar').addEventListener('click', () => { session.room.pause(); drawLobby(); });
 $('b-volver').addEventListener('click', () => inGame());
 $('b-irse').addEventListener('click', () => toMenu());
-for (const id of ['s-cancha', 's-tam']) $(id).addEventListener('change', () => session.room.setStadium(sized($('s-cancha').value, 's-tam')));
+for (const id of ['s-cancha', 's-tam']) $(id).addEventListener('change', () => {
+  try { session.room.setStadium(forOnline(sized($('s-cancha').value, 's-tam'))); } catch (e) { addChat({ texto: e.message }); }
+});
 for (const id of ['s-goles', 's-min']) $(id).addEventListener('change', () => session.room.setLimits(+$('s-goles').value, +$('s-min').value));
 $('b-invitar').addEventListener('click', async () => {
-  const url = `${location.origin}${location.pathname}?sala=${roomInfo.code}`;
+  const url = `${location.origin}${location.pathname}#sala=${roomInfo.code}`;
   try { await navigator.clipboard.writeText(url); $('b-invitar').textContent = 'Copiada'; } catch { $('s-info').textContent = url; }
   setTimeout(() => { $('b-invitar').textContent = 'Copiar invitación'; }, 1800);
 });
@@ -395,6 +402,7 @@ function clockText(g) {
   return `${Math.floor(v / 60)}:${two(v % 60)}`;
 }
 function banner(g) {
+  if (session.kind === 'client' && session.room.stale) return { title: 'Reconectando…' };
   if (g.paused) return session.kind === 'local' ? null : { title: 'Pausa' };
   if (g.phase === PHASE.GOAL_SCORED && g.lastGoal) return goalText(g.lastGoal);
   if (g.phase === PHASE.GAME_OVER) return { title: `¡Ganó ${TEAM_NAME[g.winner]}!`, team: g.winner };
@@ -435,10 +443,12 @@ startClock();
 requestAnimationFrame(loop);
 document.fonts?.load('800 20px Archivo');
 
-const invited = new URLSearchParams(location.search).get('sala');
+// Va después del # para que el código no quede en los registros del servidor.
+const invited = new URLSearchParams(location.hash.slice(1)).get('sala');
 if (invited && !OFFLINE) {
   setMode('red');
   $('c-codigo').value = invited.slice(0, 6);
+  history.replaceState(null, '', location.pathname);
 }
 // Para las pruebas de punta a punta.
 globalThis.tejo = { get session() { return session; } };
