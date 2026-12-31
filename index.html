@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Tejo FC</title>
+<meta name="claude:search" content="Tejo FC es un juego de fútbol con discos visto desde arriba, en español. Se corre, se choca y se patea una chapita con teclado o pantalla táctil, contra bots de cuatro niveles o entre dos personas en el mismo teclado. Tiene cinco canchas dibujadas (baldosa, tierra, parquet, piedra y adoquín) y equipos Limón y Ciruela. También llamado fútbol de tejos, soccer 2D de física o arcade de fútbol.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#14555c">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="campo" aria-label="Cancha de juego"></canvas>
+
+<header id="hud" hidden>
+  <div class="tablero" role="status">
+    <span class="eq limon">Limón</span><b id="gl">0</b>
+    <time id="reloj">0:00</time>
+    <b id="gc">0</b><span class="eq ciruela">Ciruela</span>
+  </div>
+  <nav>
+    <button id="b-menu" type="button">Pausa</button>
+    <button id="b-son" type="button" aria-pressed="true">Sonido</button>
+    <button id="b-menos" type="button" aria-label="Alejar cámara">−</button>
+    <button id="b-mas" type="button" aria-label="Acercar cámara">+</button>
+    <span id="ping"></span>
+  </nav>
+</header>
+
+<main id="menu" class="hoja">
+  <h1>Tejo FC</h1>
+  <p class="bajada">Fútbol de discos: corré, chocá y pateá la chapita.</p>
+  <div class="solapas" role="tablist">
+    <button type="button" role="tab" id="t-solo" data-modo="solo" aria-selected="true">Contra bots</button>
+    <button type="button" role="tab" id="t-duo" data-modo="duo" aria-selected="false">Dos en el teclado</button>
+    <button type="button" role="tab" id="t-red" data-modo="red" aria-selected="false">En línea</button>
+  </div>
+
+  <form id="f-partido">
+    <fieldset id="canchas"><legend>Cancha</legend><div class="fila-canchas" id="lista-canchas"></div>
+      <p class="nota"><span id="pista"></span> <label class="enlace">Cargar un archivo de cancha<input type="file" id="archivo" accept=".json,.hbs,application/json"></label></p>
+      <p class="error" id="e-cancha" role="alert"></p>
+    </fieldset>
+    <div class="campos">
+      <label>Por lado<select id="c-lado"><option>1</option><option selected>2</option><option>3</option><option>4</option><option>5</option></select></label>
+      <label>Nivel de bots<select id="c-nivel"><option value="facil">Fácil</option><option value="medio" selected>Medio</option><option value="dificil">Difícil</option><option value="leyenda">Leyenda</option></select></label>
+      <label>Gana con<select id="c-goles"><option value="1">1 gol</option><option value="3" selected>3 goles</option><option value="5">5 goles</option><option value="10">10 goles</option><option value="0">Sin límite</option></select></label>
+      <label>Duración<select id="c-min"><option value="2">2 minutos</option><option value="3" selected>3 minutos</option><option value="5">5 minutos</option><option value="10">10 minutos</option><option value="0">Sin límite</option></select></label>
+      <label id="l-equipo">Tu equipo<select id="c-equipo"><option value="1">Limón</option><option value="2">Ciruela</option></select></label>
+    </div>
+    <button class="principal" id="b-jugar">Jugar</button>
+    <p class="nota" id="teclas"></p>
+  </form>
+
+  <section id="p-red" hidden>
+    <p id="red-aviso" class="nota"></p>
+    <div id="red-ok">
+      <label>Tu nombre<input id="c-nombre" maxlength="16" autocomplete="nickname"></label>
+      <div class="dos">
+        <form id="f-crear">
+          <h2>Crear una sala</h2>
+          <label>Nombre de la sala<input id="c-sala" maxlength="40"></label>
+          <label class="tilde"><input type="checkbox" id="c-publica" checked> Mostrarla en la lista</label>
+          <button class="principal">Crear sala</button>
+        </form>
+        <div>
+          <h2>Entrar a una sala</h2>
+          <form id="f-codigo" class="linea"><label>Código<input id="c-codigo" maxlength="6" autocapitalize="characters" autocomplete="off"></label><button>Entrar</button></form>
+          <ul id="salas"></ul>
+          <button type="button" id="b-lista">Actualizar lista</button>
+        </div>
+      </div>
+      <p class="error" id="e-red" role="alert"></p>
+    </div>
+  </section>
+</main>
+
+<section id="pausa" class="hoja chica" hidden aria-label="Pausa">
+  <h2 id="p-titulo">Pausa</h2>
+  <ul id="p-detalle"></ul>
+  <button class="principal" id="b-seguir" type="button">Seguir</button>
+  <button id="b-otra" type="button">Empezar de nuevo</button>
+  <button id="b-salir" type="button">Volver al menú</button>
+</section>
+
+<section id="sala" class="hoja" hidden aria-label="Sala">
+  <div class="cabeza"><h2 id="s-nombre"></h2><button type="button" id="b-invitar">Copiar invitación</button></div>
+  <p class="nota" id="s-info"></p>
+  <div class="columnas" id="s-equipos"></div>
+  <div class="campos" id="s-host">
+    <label>Cancha<select id="s-cancha"></select></label>
+    <label>Gana con<select id="s-goles"><option value="1">1 gol</option><option value="3">3 goles</option><option value="5">5 goles</option><option value="10">10 goles</option><option value="0">Sin límite</option></select></label>
+    <label>Duración<select id="s-min"><option value="2">2 minutos</option><option value="3">3 minutos</option><option value="5">5 minutos</option><option value="10">10 minutos</option><option value="0">Sin límite</option></select></label>
+    <label>Bots nuevos<select id="s-nivel"><option value="facil">Fácil</option><option value="medio" selected>Medio</option><option value="dificil">Difícil</option><option value="leyenda">Leyenda</option></select></label>
+  </div>
+  <div class="acciones">
+    <button class="principal" id="b-empezar" type="button">Empezar partido</button>
+    <button id="b-pausar" type="button">Pausar</button>
+    <button id="b-volver" type="button">Volver a la cancha</button>
+    <button id="b-irse" type="button">Salir de la sala</button>
+  </div>
+</section>
+
+<div id="chat" hidden>
+  <ol id="c-log" aria-live="polite"></ol>
+  <form id="f-chat"><input id="c-msg" maxlength="140" placeholder="Escribir (Enter)" aria-label="Mensaje" autocomplete="off"></form>
+</div>
+
+<div id="tactil" hidden>
+  <div id="palanca" aria-hidden="true"><i></i></div>
+  <button id="b-patear" type="button">Patear</button>
+</div>
+
+<script type="module" src="src/ui/main.js"></script>
+</body>
+</html>

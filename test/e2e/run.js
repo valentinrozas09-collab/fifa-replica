@@ -1,0 +1,153 @@
+// Prueba de punta a punta en Chromium: partido local, sala WebRTC real y archivo único.
+// Requiere Playwright instalado en la máquina. Uso: npm run test:e2e [carpeta-de-capturas]
+import { createRequire } from 'node:module';
+import assert from 'node:assert/strict';
+import { pathToFileURL } from 'node:url';
+import path from 'node:path';
+import { createServer } from '../../server/index.js';
+
+const { chromium } = createRequire(import.meta.url)('playwright');
+const shots = process.argv[2];
+const srv = createServer({ ice: [] });
+await new Promise((r) => srv.listen(0, r));
+const url = `http://localhost:${srv.address().port}/`;
+const browser = await chromium.launch();
+const errors = [];
+const open = async (target, opts = {}) => {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 760 }, ...opts });
+  const page = await ctx.newPage();
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+  await page.goto(target);
+  await page.waitForFunction(() => globalThis.tejo?.session);
+  return page;
+};
+const snap = (page, name) => shots && page.screenshot({ path: path.join(shots, `${name}.png`) });
+const me = (page) => page.evaluate(() => { const s = tejo.session; const d = s.game.getPlayer(s.meId).disc; return { x: d.x, y: d.y }; });
+const phase = (page, p) => page.waitForFunction((v) => tejo.session.game?.phase === v, p);
+
+const checks = {
+  async 'partido local: teclado, pausa y regreso al menú'() {
+    const p = await open(url);
+    await p.waitForTimeout(1500);
+    await snap(p, 'menu');
+    await p.selectOption('#c-lado', '3');
+    await p.click('#b-jugar');
+    await phase(p, 2);
+    const a = await me(p);
+    await p.keyboard.down('ArrowUp');
+    await p.waitForTimeout(400);
+    await p.keyboard.up('ArrowUp');
+    const b = await me(p);
+    assert.ok(b.y < a.y - 10, `no se movió: ${a.y} -> ${b.y}`);
+    await p.waitForTimeout(2500);
+    await snap(p, 'juego');
+    await p.keyboard.press('Escape');
+    assert.ok(await p.isVisible('#pausa'));
+    const t = await p.evaluate(() => tejo.session.game.clock);
+    await p.waitForTimeout(300);
+    assert.equal(await p.evaluate(() => tejo.session.game.clock), t);
+    await p.click('#b-salir');
+    assert.ok(await p.isVisible('#menu'));
+  },
+
+  async 'gol, resultado y revancha'() {
+    const p = await open(url);
+    await p.click('label:has(#cancha-faroles)');
+    await p.selectOption('#c-goles', '1');
+    await p.click('#b-jugar');
+    await phase(p, 2);
+    await p.evaluate(() => { const g = tejo.session.game; g.setPhase(3); Object.assign(g.ball, { x: 540, y: 0, vx: 15, vy: 0 }); });
+    await phase(p, 4);
+    await p.waitForTimeout(350);
+    await snap(p, 'gol');
+    await p.waitForSelector('#pausa:not([hidden])', { timeout: 15000 });
+    assert.match(await p.textContent('#p-titulo'), /Ganó Limón 1 a 0/);
+    await snap(p, 'resultado');
+    await p.click('#b-otra');
+    assert.deepEqual(await p.evaluate(() => tejo.session.game.score), [0, 0, 0]);
+  },
+
+  async 'en línea: sala, invitación, chat, partido y salida del anfitrión (WebRTC real)'() {
+    const h = await open(url);
+    await h.click('#t-red');
+    await h.fill('#c-nombre', 'Ana');
+    await h.fill('#c-sala', 'Los viernes');
+    await h.click('#f-crear .principal');
+    await h.waitForSelector('#sala:not([hidden])');
+    const code = (await h.textContent('#s-info')).match(/Código (\w{6})/)[1];
+    const c = await open(`${url}?sala=${code}`);
+    await c.waitForSelector('#salas button');
+    assert.match(await c.textContent('#salas'), /Los viernes/);
+    await c.fill('#c-nombre', '<b>Beto</b>');
+    await c.click('#f-codigo button');
+    await c.waitForSelector('#s-equipos footer button', { timeout: 25000 });
+    await c.click('#s-equipos > div:nth-child(3) footer button');
+    await h.waitForFunction(() => tejo.session.game.players.length === 2 && tejo.session.game.players[1].team === 2);
+    assert.match(await h.textContent('#s-equipos > div:nth-child(3)'), /<b>Beto<\/b>/, 'el nombre se muestra como texto');
+    await h.click('#s-equipos > div:nth-child(1) footer button:nth-child(2)');
+    await h.waitForTimeout(200);
+    await snap(h, 'sala');
+    await h.click('#b-empezar');
+    await phase(c, 2);
+    await c.waitForSelector('#hud:not([hidden])');
+    const a = await me(c);
+    await c.keyboard.down('ArrowDown');
+    await c.waitForTimeout(600);
+    await c.keyboard.up('ArrowDown');
+    await c.waitForTimeout(700);
+    const mine = await me(c);
+    const real = await h.evaluate(() => { const d = tejo.session.game.players.find((p) => p.team === 2).disc; return { x: d.x, y: d.y }; });
+    assert.ok(mine.y > a.y + 20, 'el visitante se movió');
+    assert.ok(Math.hypot(mine.x - real.x, mine.y - real.y) < 1, `desincronizado: ${JSON.stringify([mine, real])}`);
+    await c.keyboard.press('Enter');
+    await c.keyboard.type('hola wasd');
+    await c.keyboard.press('Enter');
+    await h.waitForFunction(() => document.getElementById('c-log').textContent.includes('hola wasd'));
+    await snap(c, 'visitante');
+    await h.keyboard.press('Escape');
+    await h.click('#b-irse');
+    await c.waitForSelector('#menu:not([hidden])');
+    assert.match(await c.textContent('#e-red'), /cerró la sala/);
+  },
+
+  async 'celular: controles táctiles y sin desborde horizontal'() {
+    const p = await open(url, { viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true });
+    assert.ok(await p.evaluate(() => document.getElementById('menu').scrollWidth <= document.getElementById('menu').clientWidth));
+    await snap(p, 'celular-menu');
+    await p.click('#b-jugar');
+    await phase(p, 2);
+    const a = await me(p);
+    const box = await p.locator('#palanca').boundingBox();
+    await p.mouse.move(box.x + 69, box.y + 69);
+    await p.mouse.down();
+    await p.mouse.move(box.x + 10, box.y + 69);
+    await p.waitForTimeout(400);
+    await snap(p, 'celular-juego');
+    await p.mouse.up();
+    assert.ok((await me(p)).x < a.x - 10);
+  },
+
+  async 'archivo único: juega sin servidor e importa canchas'() {
+    const p = await open(pathToFileURL(path.resolve('dist/tejo-fc.html')).href);
+    await p.setInputFiles('#archivo', { name: 'mala.json', mimeType: 'application/json', buffer: Buffer.from('{"width":1}') });
+    await p.waitForFunction(() => /No se pudo cargar/.test(document.getElementById('e-cancha').textContent));
+    await p.setInputFiles('#archivo', 'stadiums/ejemplo.json');
+    await p.waitForSelector('#cancha-propia:checked');
+    await p.click('#t-red');
+    assert.match(await p.textContent('#red-aviso'), /npm start/);
+    await p.click('#t-duo');
+    await p.click('#b-jugar');
+    await phase(p, 2);
+    assert.equal(await p.evaluate(() => tejo.session.game.stadium.name), 'Cancha de ejemplo');
+    await p.waitForTimeout(300);
+    await snap(p, 'ejemplo');
+  },
+};
+
+const results = await Promise.allSettled(Object.values(checks).map((f) => f()));
+Object.keys(checks).forEach((n, i) => console.log(results[i].status === 'fulfilled' ? 'ok    ' : 'FALLA ', n, results[i].reason?.message ?? ''));
+if (errors.length) console.log('Errores en consola:', errors);
+await browser.close();
+srv.stop();
+process.exit(errors.length || results.some((r) => r.status === 'rejected') ? 1 : 0);
