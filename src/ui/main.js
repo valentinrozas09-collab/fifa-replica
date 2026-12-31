@@ -4,7 +4,7 @@ import { STADIUMS } from '../core/stadiums.js';
 import { Renderer, goalText } from '../render/renderer.js';
 import { paintFloor } from '../render/floors.js';
 import { Sound } from '../render/audio.js';
-import { Signaling, acceptPeers, joinRoom } from '../net/rtc.js';
+import { Signaling, acceptPeers, joinRoom, keepRoom } from '../net/rtc.js';
 import { HostRoom, MAX_PLAYERS } from '../net/host.js';
 import { ClientRoom } from '../net/client.js';
 import { Input } from './input.js';
@@ -207,7 +207,8 @@ async function guard(fn) {
   if (busy) return;
   busy = true;
   $('e-red').textContent = 'Conectando…';
-  try { await fn(); $('e-red').textContent = ''; } catch (e) { $('e-red').textContent = e.message; } finally { busy = false; }
+  const slow = setTimeout(() => { $('e-red').textContent = 'Conectando… Si el servidor estaba dormido puede tardar cerca de un minuto.'; }, 5000);
+  try { await fn(); $('e-red').textContent = ''; } catch (e) { $('e-red').textContent = e.message; } finally { clearTimeout(slow); busy = false; }
 }
 
 $('f-crear').addEventListener('submit', (e) => {
@@ -216,20 +217,24 @@ $('f-crear').addEventListener('submit', (e) => {
     const sig = await new Signaling(wsUrl()).connect();
     const name = $('c-sala').value.trim() || `Sala de ${nick()}`;
     const publica = $('c-publica').checked;
+    const clave = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
     const code = await new Promise((ok, bad) => {
       sig.on('creada', (m) => ok(m.sala)).on('error', (m) => bad(new Error(m.motivo)));
-      sig.send({ t: 'crear', nombre: name, cancha: stadiumData(stadiumId).name, jugadores: 1, max: MAX_PLAYERS, publica });
+      sig.send({ t: 'crear', nombre: name, cancha: stadiumData(stadiumId).name, jugadores: 1, max: MAX_PLAYERS, publica, clave });
     });
     const room = new HostRoom({ stadium: sized(stadiumId, 'c-tam'), hostName: nick(), seed: (Math.random() * 2 ** 32) >>> 0, onChat: addChat });
     room.setLimits(+$('c-goles').value, +$('c-min').value);
     let sent = '';
+    const describe = () => ({ nombre: name, cancha: room.game.stadium.name, jugadores: room.game.players.length, max: MAX_PLAYERS, publica });
     room.onChange = () => {
-      const ad = { t: 'actualizar', nombre: name, cancha: room.game.stadium.name, jugadores: room.game.players.length, max: MAX_PLAYERS, publica };
+      const ad = { t: 'actualizar', ...describe() };
       if (JSON.stringify(ad) !== sent) { sent = JSON.stringify(ad); sig.send(ad); }
       onRoomChange();
     };
     acceptPeers(sig, (link) => room.addLink(link));
-    sig.on('cierre', () => addChat({ texto: 'Se cortó el servidor de salas: el partido sigue, pero no puede entrar nadie más.' }));
+    keepRoom(sig, () => ({ t: 'crear', sala: code, clave, ...describe() }), (ok) => addChat({
+      texto: ok ? 'La sala volvió a aceptar jugadores.' : 'Se cortó el servidor de salas. El partido sigue; se está reconectando para que pueda entrar más gente.',
+    }));
     enterRoom(new HostSession(room, sig), code, name);
     $('s-cancha').value = stadiumId;
     $('s-tam').value = $('c-tam').value;

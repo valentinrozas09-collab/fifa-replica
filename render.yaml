@@ -1,0 +1,19 @@
+# Plano de Render: New > Blueprint > elegir este repositorio.
+services:
+  - type: web
+    name: tejo-fc
+    runtime: node
+    plan: free
+    buildCommand: npm ci --omit=dev
+    startCommand: node server/index.js
+    healthCheckPath: /salud
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: TRUST_PROXY
+        value: "1"
+      # Opcionales, para redes que bloquean la conexión directa. Ver docs/servidor.md
+      - key: TURN_URLS
+        sync: false
+      - key: TURN_SECRET
+        sync: false

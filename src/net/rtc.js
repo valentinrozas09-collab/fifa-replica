@@ -50,7 +50,7 @@ export class Signaling {
   connect() {
     return new Promise((ok, bad) => {
       const ws = (this.ws = new WebSocket(this.url));
-      const to = setTimeout(() => { bad(new Error('El servidor de salas no responde.')); ws.close(); }, 8000);
+      const to = setTimeout(() => { bad(new Error('El servidor de salas no responde.')); ws.close(); }, 75000); // un servidor gratuito dormido tarda cerca de un minuto en despertar
       ws.onerror = () => { clearTimeout(to); bad(new Error('No se pudo conectar con el servidor de salas.')); };
       ws.onclose = () => { clearTimeout(to); this.handlers.cierre?.(); };
       ws.onmessage = (e) => {
@@ -61,7 +61,26 @@ export class Signaling {
     });
   }
   send(m) { if (this.ws?.readyState === 1) this.ws.send(JSON.stringify(m)); }
-  close() { this.handlers = {}; this.ws?.close(); }
+  close() { this.closed = true; this.handlers = {}; this.ws?.close(); }
+}
+
+/** Mantiene anunciada la sala: late para que el servidor no se duerma y, si se corta, la vuelve a publicar. */
+export function keepRoom(sig, announce, onState = () => {}) {
+  let wait = 1000;
+  let lost = false;
+  const beat = setInterval(() => (sig.closed ? clearInterval(beat) : sig.send({ t: 'latido' })), 240000);
+  sig.on('creada', () => {
+    wait = 1000;
+    if (lost) onState(true);
+    lost = false;
+  });
+  sig.on('error', () => sig.ws.close()); // código todavía ocupado: se reintenta
+  sig.on('cierre', () => {
+    if (!lost) onState(false);
+    lost = true;
+    setTimeout(() => { if (!sig.closed) sig.connect().then(() => sig.send(announce()), () => {}); }, wait);
+    wait = Math.min(15000, wait * 2);
+  });
 }
 
 /** Guarda candidatos ICE que llegan antes que la descripción remota. */

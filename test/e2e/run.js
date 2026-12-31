@@ -13,11 +13,11 @@ await new Promise((r) => srv.listen(0, r));
 const url = `http://localhost:${srv.address().port}/`;
 const browser = await chromium.launch();
 const errors = [];
-const open = async (target, opts = {}) => {
+const open = async (target, opts = {}, offlineOk = false) => {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 760 }, ...opts });
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errors.push(e.message));
-  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+  page.on('console', (m) => m.type() === 'error' && !(offlineOk && /WebSocket/.test(m.text())) && errors.push(m.text()));
   await page.goto(target);
   await page.waitForFunction(() => globalThis.tejo?.session);
   return page;
@@ -126,6 +126,37 @@ const checks = {
     await h.click('#b-irse');
     await c.waitForSelector('#menu:not([hidden])');
     assert.match(await c.textContent('#e-red'), /cerró la sala/);
+  },
+
+  async 'reinicio del servidor: el partido sigue y la sala vuelve con el mismo código'() {
+    let own = createServer({ ice: [] });
+    await new Promise((r) => own.listen(0, r));
+    const { port } = own.address();
+    const at = `http://localhost:${port}/`;
+    const h = await open(at, {}, true);
+    await h.click('#t-red');
+    await h.click('#f-crear .principal');
+    await h.waitForSelector('#sala:not([hidden])');
+    const code = (await h.textContent('#s-info')).match(/Código (\w{6})/)[1];
+    const enter = async () => {
+      const c = await open(`${at}?sala=${code}`, {}, true);
+      await c.click('#f-codigo button');
+      await c.waitForSelector('#s-equipos footer button', { timeout: 25000 });
+      return c;
+    };
+    const first = await enter();
+    await h.click('#b-empezar');
+    own.stop();
+    await h.waitForFunction(() => /reconectando/.test(document.getElementById('c-log').textContent));
+    const tick = await first.evaluate(() => tejo.session.game.tick);
+    await first.waitForFunction((t) => tejo.session.game.tick > t + 30, tick); // el partido no depende del servidor
+    own = createServer({ ice: [] });
+    await new Promise((r) => own.listen(port, r));
+    await h.waitForFunction(() => /volvió a aceptar/.test(document.getElementById('c-log').textContent), null, { timeout: 20000 });
+    await enter();
+    assert.equal(await h.evaluate(() => tejo.session.game.players.length), 3);
+    await h.close();
+    own.stop();
   },
 
   async 'celular: controles táctiles y sin desborde horizontal'() {

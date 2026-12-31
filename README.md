@@ -34,12 +34,7 @@ El tamaño de cancha (Normal, Grande, Enorme o Gigante) se elige en el menú y v
 
 ## Publicar el servidor
 
-El servidor sirve los archivos y presenta a los jugadores; el partido viaja directo entre navegadores. Necesita un alojamiento que mantenga WebSocket abiertos (no sirve uno solo de archivos estáticos) y HTTPS.
-
-| Variable | Uso |
-|---|---|
-| `PORT` | Puerto (3000 por defecto) |
-| `ICE_SERVERS` | JSON con servidores STUN/TURN. Por defecto, el STUN público de Google. En redes con NAT simétrico hace falta un TURN propio |
+El repositorio trae `render.yaml` y `Dockerfile` listos. Los pasos, las variables y qué hacer si alguien no puede entrar están en [`docs/servidor.md`](docs/servidor.md).
 
 Al ser P2P, quien entra a una sala y su anfitrión pueden conocer la dirección IP del otro.
 

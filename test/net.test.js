@@ -7,7 +7,7 @@ import { encodeInputs, decodeInputs, encodeState, decodeState } from '../src/net
 import { stadiumById } from '../src/core/stadiums.js';
 import { makeRng } from '../src/ai/bots.js';
 import { IN, PHASE, TICK_MS } from '../src/core/constants.js';
-import { createServer } from '../server/index.js';
+import { createServer, turnServer } from '../server/index.js';
 import { playing } from './helpers.js';
 
 /** Par de enlaces en memoria con reloj virtual, latencia, variación y pérdida. */
@@ -176,4 +176,69 @@ test('servidor: sala, listado, señalización y archivos permitidos', async (t) 
   for (const p of ['/package.json', '/server/index.js', '/src/..%2f..%2fpackage.json', '/.git/config']) {
     assert.equal((await fetch(`http://${base}${p}`)).status, 404, p);
   }
+});
+
+/** Cliente mínimo de señalización para probar el servidor. */
+async function signal(srv, opts) {
+  const ws = new WebSocket(`ws://localhost:${srv.address().port}`, opts);
+  const box = [];
+  let wake = () => {};
+  ws.on('message', (d) => { box.push(JSON.parse(d)); wake(); });
+  ws.next = async (t) => {
+    for (;;) {
+      const i = box.findIndex((m) => m.t === t);
+      if (i >= 0) return box.splice(i, 1)[0];
+      await new Promise((r) => { wake = r; });
+    }
+  };
+  ws.tx = (m) => ws.send(JSON.stringify(m));
+  await new Promise((ok, bad) => { ws.on('open', ok); ws.on('error', bad); });
+  return ws;
+}
+const serve = async (t, opts) => {
+  const srv = createServer({ ice: [], ...opts });
+  await new Promise((r) => srv.listen(0, r));
+  t.after(() => srv.stop());
+  return srv;
+};
+
+test('servidor: el anfitrión recupera su código con la clave; otro no puede quedárselo', async (t) => {
+  const srv = await serve(t);
+  const clave = 'c'.repeat(32);
+  const a = await signal(srv);
+  a.tx({ t: 'crear', nombre: 'Uno', clave });
+  const { sala } = await a.next('creada');
+  const thief = await signal(srv);
+  thief.tx({ t: 'crear', nombre: 'Falsa', sala, clave: 'x'.repeat(32) });
+  assert.match((await thief.next('error')).motivo, /en uso/);
+  const b = await signal(srv); // la conexión vieja sigue colgada
+  b.tx({ t: 'crear', nombre: 'Uno', sala, clave });
+  assert.equal((await b.next('creada')).sala, sala);
+  a.close();
+  await new Promise((r) => setTimeout(r, 50));
+  const g = await signal(srv);
+  g.tx({ t: 'entrar', sala });
+  await b.next('entra'); // cerrar la vieja no borró la nueva
+  const again = await serve(t); // reinicio: memoria vacía, mismo código
+  const c = await signal(again);
+  c.tx({ t: 'crear', nombre: 'Uno', sala, clave });
+  assert.equal((await c.next('creada')).sala, sala);
+});
+
+test('servidor: rechaza otros sitios y cuenta conexiones por IP real detrás de un proxy', async (t) => {
+  const srv = await serve(t, { trustProxy: true });
+  await assert.rejects(signal(srv, { origin: 'https://otro.example' }));
+  await signal(srv, { origin: `http://localhost:${srv.address().port}` });
+  const from = (ip) => signal(srv, { headers: { 'x-forwarded-for': `${ip}, 10.0.0.1` } });
+  await Promise.all(Array.from({ length: 40 }, () => from('203.0.113.1')));
+  const extra = await from('203.0.113.1');
+  assert.equal(await new Promise((r) => extra.on('close', r)), 1013);
+  await (await from('203.0.113.2')).next('config'); // otra persona entra sin problema
+});
+
+test('credencial TURN: vence en un día y se firma con el secreto', () => {
+  const c = turnServer(['turn:x'], 'secreto', 1_000_000_000);
+  assert.equal(c.username, '1086400:tejo');
+  assert.match(c.credential, /^[A-Za-z0-9+/]{27}=$/);
+  assert.notEqual(c.credential, turnServer(['turn:x'], 'otro', 1_000_000_000).credential);
 });
