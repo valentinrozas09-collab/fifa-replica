@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Tejo FC</title>
-<meta name="claude:search" content="Tejo FC es un juego de fútbol con discos visto desde arriba, en español. Se corre, se choca y se patea una chapita con teclado o pantalla táctil, contra bots de cuatro niveles o entre dos personas en el mismo teclado. Tiene cinco canchas dibujadas (baldosa, tierra, parquet, piedra y adoquín) y equipos Limón y Ciruela. También llamado fútbol de tejos, soccer 2D de física o arcade de fútbol.">
+<meta name="claude:search" content="Tejo FC es un juego de fútbol con discos visto desde arriba, en español. Se corre, se choca y se patea una chapita con disparo cargado, con teclado o pantalla táctil, contra bots de cuatro niveles o entre dos personas en el mismo teclado. Tiene cinco canchas dibujadas (baldosa, tierra, parquet, piedra y adoquín) y equipos Limón y Ciruela. También llamado fútbol de tejos, soccer 2D de física o arcade de fútbol.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#14555c">
 <style>
@@ -54,6 +54,7 @@ fieldset{gap:8px}
 .enlace input{position:absolute;opacity:0;width:1px;height:1px}
 .enlace:focus-within{outline:3px solid #fff}
 .campos{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:12px}
+#f-partido .campos{grid-template-columns:repeat(3,minmax(0,1fr))}
 .dos{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:26px;margin-top:20px}
 .linea{display:flex;gap:8px;align-items:end}.linea label{flex:1}
 #salas{list-style:none;padding:0;margin:12px 0;display:grid;gap:6px;max-height:220px;overflow:auto}
@@ -92,9 +93,11 @@ fieldset{gap:8px}
 
 #palanca{position:fixed;left:18px;bottom:22px;width:138px;height:138px;border-radius:50%;background:rgba(43,20,48,.5);touch-action:none}
 #palanca i{position:absolute;left:39px;top:39px;width:60px;height:60px;border-radius:50%;background:var(--hueso)}
-#b-patear{position:fixed;right:20px;bottom:34px;width:112px;height:112px;border-radius:50%;background:var(--limon);color:var(--tinta);font-weight:850;touch-action:none;user-select:none;-webkit-user-select:none}
+#b-patear{position:fixed;right:14px;bottom:110px;width:108px;height:108px;border-radius:50%;background:var(--limon);color:var(--tinta);font-weight:850;touch-action:none;user-select:none;-webkit-user-select:none}
+#b-correr{position:fixed;right:26px;bottom:14px;width:84px;height:84px;padding:0;border-radius:50%;background:var(--hueso);color:var(--tinta);font-weight:800;touch-action:none;user-select:none;-webkit-user-select:none}
 .con-tactil #chat{bottom:176px}
 @media(max-width:560px){
+ #f-partido .campos{grid-template-columns:repeat(2,minmax(0,1fr))}
  .fila-canchas{grid-template-columns:repeat(3,minmax(0,1fr))}
  .eq{display:none!important}
  .tablero b{color:var(--limon)}#gc{color:#e3a6f7}
@@ -135,6 +138,7 @@ fieldset{gap:8px}
       <p class="error" id="e-cancha" role="alert"></p>
     </fieldset>
     <div class="campos">
+      <label>Tamaño de cancha<select id="c-tam"><option value="1">Normal</option><option value="1.25">Grande</option><option value="1.5">Enorme</option><option value="2">Gigante</option></select></label>
       <label>Por lado<select id="c-lado"><option>1</option><option selected>2</option><option>3</option><option>4</option><option>5</option></select></label>
       <label>Nivel de bots<select id="c-nivel"><option value="facil">Fácil</option><option value="medio" selected>Medio</option><option value="dificil">Difícil</option><option value="leyenda">Leyenda</option></select></label>
       <label>Gana con<select id="c-goles"><option value="1">1 gol</option><option value="3" selected>3 goles</option><option value="5">5 goles</option><option value="10">10 goles</option><option value="0">Sin límite</option></select></label>
@@ -182,6 +186,7 @@ fieldset{gap:8px}
   <div class="columnas" id="s-equipos"></div>
   <div class="campos" id="s-host">
     <label>Cancha<select id="s-cancha"></select></label>
+    <label>Tamaño<select id="s-tam"><option value="1">Normal</option><option value="1.25">Grande</option><option value="1.5">Enorme</option><option value="2">Gigante</option></select></label>
     <label>Gana con<select id="s-goles"><option value="1">1 gol</option><option value="3">3 goles</option><option value="5">5 goles</option><option value="10">10 goles</option><option value="0">Sin límite</option></select></label>
     <label>Duración<select id="s-min"><option value="2">2 minutos</option><option value="3">3 minutos</option><option value="5">5 minutos</option><option value="10">10 minutos</option><option value="0">Sin límite</option></select></label>
     <label>Bots nuevos<select id="s-nivel"><option value="facil">Fácil</option><option value="medio" selected>Medio</option><option value="dificil">Difícil</option><option value="leyenda">Leyenda</option></select></label>
@@ -196,11 +201,12 @@ fieldset{gap:8px}
 
 <div id="chat" hidden>
   <ol id="c-log" aria-live="polite"></ol>
-  <form id="f-chat"><input id="c-msg" maxlength="140" placeholder="Escribir (Enter)" aria-label="Mensaje" autocomplete="off"></form>
+  <form id="f-chat"><input id="c-msg" maxlength="140" placeholder="Escribir (tecla T)" aria-label="Mensaje" autocomplete="off"></form>
 </div>
 
 <div id="tactil" hidden>
   <div id="palanca" aria-hidden="true"><i></i></div>
+  <button id="b-correr" type="button">Correr</button>
   <button id="b-patear" type="button">Patear</button>
 </div>
 
@@ -233,11 +239,18 @@ var PLAYER_PHYSICS = {
   acceleration: 0.1,
   kickingAcceleration: 0.07,
   kickingDamping: 0.96,
-  kickStrength: 5
+  kickStrength: 5,
+  sprintFactor: 1.5,
+  // aceleración (y por lo tanto velocidad máxima) al correr
+  chargeFactor: 2.2
+  // potencia de la patada con la carga completa
 };
 var BALL_PHYSICS = { radius: 10, bCoef: 0.5, invMass: 1, damping: 0.99 };
 var KICK_MARGIN = 4;
-var IN = { UP: 1, DOWN: 2, LEFT: 4, RIGHT: 8, KICK: 16 };
+var CHARGE_TICKS = 60;
+var SHOT_TICKS = 8;
+var IN = { UP: 1, DOWN: 2, LEFT: 4, RIGHT: 8, KICK: 16, SPRINT: 32 };
+var IN_MASK = 63;
 var PHASE = {
   WAITING_PLAYERS: 0,
   KICKOFF_RESET: 1,
@@ -557,6 +570,23 @@ function loadStadium(source) {
   st.field = fieldBounds(st);
   return st;
 }
+function scaleStadium(raw, k) {
+  if (k === 1) return raw;
+  const n = (v) => typeof v === "number" ? Math.round(v * k * 100) / 100 : v;
+  const KEYS = ["x", "y", "dist", "pos", "p0", "p1"];
+  const item = (o) => {
+    if (!o || typeof o !== "object") return o;
+    const out2 = { ...o };
+    for (const key of KEYS) if (key in out2) out2[key] = Array.isArray(out2[key]) ? out2[key].map(n) : n(out2[key]);
+    return out2;
+  };
+  const out = { ...raw };
+  for (const key of ["width", "height", "spawnDistance"]) if (key in out) out[key] = n(out[key]);
+  for (const key of ["vertexes", "planes", "goals", "discs"]) if (Array.isArray(out[key])) out[key] = out[key].map(item);
+  if (out.traits && typeof out.traits === "object") out.traits = Object.fromEntries(Object.entries(out.traits).map(([t, v]) => [t, item(v)]));
+  if (out.bg && typeof out.bg === "object") out.bg = { ...out.bg, circle: n(out.bg.circle) };
+  return out;
+}
 function makeSegment(a, b, o) {
   const sx = b.x - a.x;
   const sy = b.y - a.y;
@@ -716,14 +746,327 @@ var STADIUMS = [
   }
 ];
 
+// src/core/game.js
+var KO = GROUP.redKO | GROUP.blueKO;
+var kickPower = (charge, pp) => pp.kickStrength * (1 + Math.max(0, charge - 1) / (CHARGE_TICKS - 1) * (pp.chargeFactor - 1));
+var Game = class {
+  constructor(stadium, { scoreLimit = 3, timeLimit = 3 } = {}) {
+    this.scoreLimit = scoreLimit;
+    this.timeLimit = timeLimit;
+    this.players = [];
+    this.events = [];
+    this.tick = 0;
+    this.phase = PHASE.WAITING_PLAYERS;
+    this.phaseTicks = 0;
+    this.paused = false;
+    this.resetMatch();
+    this.setStadium(stadium);
+  }
+  resetMatch() {
+    this.clock = 0;
+    this.score = [0, 0, 0];
+    this.kickTeam = RED;
+    this.overtime = false;
+    this.winner = SPEC;
+    this.lastTouch = 0;
+    this.lastKick = { id: 0, clock: 0 };
+    this.lastGoal = null;
+    this.touched = false;
+    for (const p of this.players) {
+      p.goals = 0;
+      p.ownGoals = 0;
+    }
+  }
+  setStadium(st) {
+    this.stadium = st;
+    this.segments = st.segments.map((s) => ({ ...s, baseGroup: s.cGroup }));
+    this.ball = makeDisc({ ...st.ballPhysics, cGroup: GROUP.ball, cMask: GROUP.all });
+    this.extras = st.discs.map(makeDisc);
+    this.moving = this.extras.filter((d) => d.invMass > 0);
+    for (const p of this.players) p.disc = null;
+    this.placeAll();
+  }
+  // ---------- jugadores ----------
+  addPlayer({ id, name, team = SPEC, bot = false, number }) {
+    const p = {
+      id,
+      name,
+      team: SPEC,
+      bot,
+      number: number ?? id,
+      input: 0,
+      prevKick: false,
+      charge: 0,
+      shot: 0,
+      disc: null,
+      goals: 0,
+      ownGoals: 0,
+      idle: 0,
+      level: null
+    };
+    this.players.push(p);
+    this.players.sort((a, b) => a.id - b.id);
+    if (team) this.setTeam(id, team);
+    return p;
+  }
+  removePlayer(id) {
+    this.players = this.players.filter((p) => p.id !== id);
+  }
+  getPlayer(id) {
+    return this.players.find((p) => p.id === id);
+  }
+  setTeam(id, team) {
+    const p = this.getPlayer(id);
+    if (!p || p.team === team) return;
+    p.team = team;
+    p.disc = null;
+    if (team) this.spawn(p);
+  }
+  spawn(p) {
+    const mates = this.players.filter((q) => q.team === p.team);
+    const [x, y] = this.spawnPoint(p.team, mates.indexOf(p));
+    p.disc = makeDisc({ ...this.stadium.playerPhysics, x, y, cGroup: teamGroup(p.team), cMask: this.playerMask(p.team) });
+    p.charge = 0;
+    p.shot = 0;
+  }
+  /** Formación: 1 al medio, luego pares abiertos, cada fila un poco más atrás. */
+  spawnPoint(team, i) {
+    const dir = team === RED ? -1 : 1;
+    const row = Math.floor((i + 1) / 2);
+    const side = i === 0 ? 0 : i % 2 ? -1 : 1;
+    const maxX = this.stadium.field.w - 30;
+    const maxY = this.stadium.field.h - 30;
+    const col = Math.floor(row / 3);
+    return [
+      dir * Math.min(maxX, this.stadium.spawnDistance + row % 3 * 38 + col * 45),
+      Math.max(-maxY, Math.min(maxY, side * ((row - 1) % 3 + 1) * 55))
+    ];
+  }
+  playerMask(team) {
+    const base = GROUP.ball | GROUP.red | GROUP.blue | GROUP.wall;
+    return this.kickoff ? base | teamKO(team) : base;
+  }
+  get kickoff() {
+    return this.phase === PHASE.KICKOFF_RESET || this.phase === PHASE.KICKOFF_ACTIVE;
+  }
+  /** Durante el saque, quien saca puede entrar al círculo desde su campo; el resto queda afuera. */
+  barrierGroup(group) {
+    const ko = group & KO;
+    if (ko === 0 || ko === KO) return group;
+    return ko === teamKO(this.kickTeam) ? group & ~KO : group | KO;
+  }
+  refreshMasks() {
+    for (const p of this.players) if (p.disc) p.disc.cMask = this.playerMask(p.team);
+    for (const s of this.segments) s.cGroup = this.kickoff ? this.barrierGroup(s.baseGroup) : s.baseGroup;
+  }
+  placeAll() {
+    Object.assign(this.ball, { x: 0, y: 0, px: 0, py: 0, vx: 0, vy: 0, hit: 0 });
+    this.stadium.discs.forEach((d, i) => {
+      Object.assign(this.extras[i], { x: d.x, y: d.y, px: d.x, py: d.y, vx: d.vx, vy: d.vy });
+    });
+    for (const p of this.players) if (p.team) this.spawn(p);
+    this.refreshMasks();
+  }
+  // ---------- ciclo del partido ----------
+  setPhase(phase) {
+    this.phase = phase;
+    this.phaseTicks = 0;
+    if (phase === PHASE.KICKOFF_RESET) {
+      this.touched = false;
+      this.placeAll();
+    } else {
+      this.refreshMasks();
+    }
+  }
+  start() {
+    this.resetMatch();
+    this.paused = false;
+    this.setPhase(PHASE.KICKOFF_RESET);
+  }
+  stop() {
+    this.paused = false;
+    this.setPhase(PHASE.WAITING_PLAYERS);
+    this.placeAll();
+  }
+  get running() {
+    return this.phase !== PHASE.WAITING_PLAYERS;
+  }
+  emit(type, x = 0, y = 0, who = 0) {
+    this.events.push({ type, x, y, who });
+  }
+  /** Un tick autoritativo completo. */
+  step() {
+    this.tick++;
+    if (!this.running || this.paused) return;
+    this.phaseTicks++;
+    switch (this.phase) {
+      case PHASE.KICKOFF_RESET:
+        if (this.phaseTicks >= RESET_TICKS) {
+          this.setPhase(PHASE.KICKOFF_ACTIVE);
+          this.emit(EV.WHISTLE);
+        }
+        return;
+      case PHASE.KICKOFF_ACTIVE:
+        this.stepPhysics();
+        if (this.touched || this.phaseTicks >= KICKOFF_TIMEOUT) this.setPhase(PHASE.PLAYING);
+        return;
+      case PHASE.PLAYING:
+        this.stepPhysics();
+        this.clock++;
+        if (!this.checkGoal()) this.checkTime();
+        return;
+      case PHASE.GOAL_SCORED:
+        this.stepPhysics();
+        if (this.phaseTicks >= GOAL_TICKS) {
+          if (this.isDecided()) this.finish();
+          else this.setPhase(PHASE.KICKOFF_RESET);
+        }
+        return;
+      case PHASE.GAME_OVER:
+        this.stepPhysics();
+        if (this.phaseTicks >= OVER_TICKS) this.stop();
+    }
+  }
+  isDecided() {
+    const [, r, b] = this.score;
+    if (this.overtime) return r !== b;
+    const byScore = this.scoreLimit > 0 && Math.max(r, b) >= this.scoreLimit;
+    const byTime = this.timeLimit > 0 && this.clock >= this.timeLimit * 60 * TPS && r !== b;
+    return byScore || byTime;
+  }
+  finish() {
+    this.winner = this.score[RED] > this.score[BLUE] ? RED : BLUE;
+    this.setPhase(PHASE.GAME_OVER);
+    this.emit(EV.END, 0, 0, this.winner);
+  }
+  checkTime() {
+    if (this.timeLimit <= 0 || this.overtime || this.clock < this.timeLimit * 60 * TPS) return;
+    if (this.score[RED] !== this.score[BLUE]) this.finish();
+    else {
+      this.overtime = true;
+      this.emit(EV.OVERTIME);
+    }
+  }
+  /** Cruce del recorrido de la pelota con la línea de meta (sección 5.1). */
+  checkGoal() {
+    const b = this.ball;
+    for (const g of this.stadium.goals) {
+      if (!segmentsCross(b.px, b.py, b.x, b.y, g.p0[0], g.p0[1], g.p1[0], g.p1[1])) continue;
+      const team = rival(g.team);
+      this.score[team]++;
+      this.kickTeam = g.team;
+      let p = this.getPlayer(this.lastTouch);
+      const shooter = this.getPlayer(this.lastKick.id);
+      if (p && p.team !== team && shooter?.team === team && this.clock - this.lastKick.clock < 90) p = shooter;
+      const own = !!p && p.team !== team;
+      if (p) own ? p.ownGoals++ : p.goals++;
+      this.lastGoal = { team, by: p?.id ?? 0, name: p?.name ?? "", own };
+      this.setPhase(PHASE.GOAL_SCORED);
+      this.emit(EV.GOAL, b.x, b.y, team);
+      return true;
+    }
+    return false;
+  }
+  // ---------- física ----------
+  stepPhysics() {
+    if (this.phase === PHASE.KICKOFF_RESET || !this.running || this.paused) return;
+    const { ball, extras, stadium } = this;
+    const pp = stadium.playerPhysics;
+    const active = this.players.filter((p) => p.disc);
+    for (const p of active) {
+      const d = p.disc;
+      const kick = (p.input & IN.KICK) !== 0;
+      if (kick) {
+        if (!p.prevKick) p.charge = 0;
+        p.shot = 0;
+        if (p.charge < CHARGE_TICKS) p.charge++;
+      } else if (p.prevKick) p.shot = SHOT_TICKS;
+      p.prevKick = kick;
+      p.idle = p.input === 0 ? p.idle + 1 : 0;
+      d.hit = 0;
+      if (p.shot > 0) {
+        this.tryKick(p, pp);
+        if (p.shot > 0) p.shot--;
+        if (p.shot === 0) p.charge = 0;
+      }
+      const ix = (p.input & IN.RIGHT ? 1 : 0) - (p.input & IN.LEFT ? 1 : 0);
+      const iy = (p.input & IN.DOWN ? 1 : 0) - (p.input & IN.UP ? 1 : 0);
+      const accel = (kick ? pp.kickingAcceleration : pp.acceleration) * (p.input & IN.SPRINT ? pp.sprintFactor : 1);
+      integrate(d, ix, iy, accel, kick ? pp.kickingDamping : pp.damping);
+    }
+    ball.hit = 0;
+    integrate(ball, 0, 0, 0, ball.damping);
+    for (const d of extras) {
+      d.hit = 0;
+      if (d.invMass > 0) integrate(d, 0, 0, 0, d.damping);
+    }
+    let post = false;
+    for (let i = 0; i < active.length; i++) {
+      const a = active[i].disc;
+      if (collideDiscs(a, ball)) this.touch(active[i]);
+      for (let j = i + 1; j < active.length; j++) collideDiscs(a, active[j].disc);
+      for (const e of extras) collideDiscs(a, e);
+    }
+    const beforePost = ball.hit;
+    for (let i = 0; i < extras.length; i++) {
+      if (collideDiscs(ball, extras[i]) && ball.hit > beforePost) post = true;
+      for (let j = i + 1; j < extras.length; j++) collideDiscs(extras[i], extras[j]);
+    }
+    const soft = ball.hit;
+    this.collideStatic(ball);
+    for (const p of active) this.collideStatic(p.disc);
+    for (const d of this.moving) this.collideStatic(d);
+    if (post && ball.hit > 0.6) this.emit(EV.POST, ball.x, ball.y);
+    else if (ball.hit > soft && ball.hit > 0.8) this.emit(EV.BOUNCE, ball.x, ball.y);
+  }
+  collideStatic(d) {
+    const { planes, vertexes } = this.stadium;
+    for (const s of this.segments) collideSegment(d, s);
+    for (const v of vertexes) collideVertex(d, v);
+    for (const p of planes) collidePlane(d, p);
+  }
+  tryKick(p, pp) {
+    const d = p.disc;
+    const power = kickPower(p.charge, pp);
+    let done = false;
+    const hit = (o) => {
+      const dx = o.x - d.x;
+      const dy = o.y - d.y;
+      const reach = d.radius + o.radius + KICK_MARGIN;
+      const d2 = dx * dx + dy * dy;
+      if (d2 > reach * reach || d2 === 0) return;
+      const l = Math.sqrt(d2);
+      const k = power * o.invMass;
+      o.vx += dx / l * k;
+      o.vy += dy / l * k;
+      done = true;
+      if (o === this.ball) {
+        this.touch(p);
+        this.lastKick = { id: p.id, clock: this.clock };
+      }
+    };
+    hit(this.ball);
+    for (const o of this.moving) if (o.cGroup & GROUP.ball) hit(o);
+    if (done) {
+      p.shot = 0;
+      this.emit(EV.KICK, d.x, d.y, p.id);
+    }
+  }
+  touch(p) {
+    this.touched = true;
+    if (this.phase === PHASE.KICKOFF_ACTIVE || this.phase === PHASE.PLAYING) this.lastTouch = p.id;
+  }
+};
+
 // src/ai/bots.js
 var LEVELS = {
-  facil: { label: "Fácil", delay: 15, horizon: 5, noise: 0.32, patience: 0, dead: 7, rest: 32 },
-  medio: { label: "Medio", delay: 8, horizon: 15, noise: 0.17, patience: 0.35, dead: 5, rest: 22 },
-  dificil: { label: "Difícil", delay: 4, horizon: 30, noise: 0.09, patience: 0.7, dead: 4, rest: 15 },
-  leyenda: { label: "Leyenda", delay: 0, horizon: 45, noise: 0.015, patience: 1, dead: 3, rest: 9 }
+  facil: { label: "Fácil", delay: 15, horizon: 5, noise: 0.32, patience: 0, dead: 7, rest: 32, sprint: Infinity, load: 0 },
+  medio: { label: "Medio", delay: 8, horizon: 15, noise: 0.17, patience: 0.35, dead: 5, rest: 22, sprint: 170, load: 0.02 },
+  dificil: { label: "Difícil", delay: 4, horizon: 30, noise: 0.09, patience: 0.7, dead: 4, rest: 15, sprint: 95, load: 0.06 },
+  leyenda: { label: "Leyenda", delay: 0, horizon: 45, noise: 0.015, patience: 1, dead: 3, rest: 9, sprint: 60, load: 0.12 }
 };
 var PLAYER_SPEED = 2.2;
+var SPRINT_SPEED = 2.8;
 var clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 function makeRng(seed) {
   let a = seed >>> 0;
@@ -768,7 +1111,7 @@ var BotSquad = class {
   }
   brain(p) {
     let m = this.brains.get(p.id);
-    if (!m) this.brains.set(p.id, m = { role: "delantero", aim: 0, aimTicks: 0, stuck: 0, lastKick: 0, dodge: 1, spot: null });
+    if (!m) this.brains.set(p.id, m = { role: "delantero", aim: 0, aimTicks: 0, stuck: 0, lastKick: 0, dodge: 1, spot: null, loading: false });
     return m;
   }
   perceive(level) {
@@ -842,7 +1185,7 @@ var BotSquad = class {
     let spot = ball;
     for (let n = 0; n <= level.horizon; n += 3) {
       spot = predictBall(ball, n, bp.damping, field);
-      if (Math.hypot(spot.x - d.x, spot.y - d.y) - reach <= n * PLAYER_SPEED) break;
+      if (Math.hypot(spot.x - d.x, spot.y - d.y) - reach <= n * (level.sprint < 200 ? SPRINT_SPEED : PLAYER_SPEED)) break;
     }
     let aimY = target.y;
     if (level.patience > 0.3) {
@@ -887,7 +1230,7 @@ var BotSquad = class {
         ty = spot.y + dx * side * (off + 12) - dy * 12;
       }
     }
-    return this.steer(p, tx, ty, level) | this.maybeKick(p, ball, m, level, dx, dy, own, target);
+    return this.steer(p, tx, ty, level) | this.maybeKick(p, ball, m, level, dx, dy, own, target, true);
   }
   support(p, ball, m, level, mates) {
     const g = this.game;
@@ -946,34 +1289,54 @@ var BotSquad = class {
     return { x: x / l, y: y / l };
   }
   // ---------- control motor ----------
-  maybeKick(p, ball, m, level, dx, dy, own, target) {
+  /** Decide la tecla de patada: toque corto, seguir cargando o soltar. */
+  maybeKick(p, ball, m, level, dx, dy, own, target, canLoad = false) {
     const g = this.game;
     m.lastKick++;
-    if (p.prevKick || m.lastKick < level.rest) return 0;
-    const { playerPhysics: pp, ballPhysics: bp, field } = g.stadium;
-    const d = p.disc;
-    const bx = ball.x - d.x;
-    const by = ball.y - d.y;
+    const { playerPhysics: pp, ballPhysics: bp } = g.stadium;
+    const bx = ball.x - p.disc.x;
+    const by = ball.y - p.disc.y;
     const dist = Math.hypot(bx, by) || 1;
-    if (dist >= pp.radius + bp.radius + KICK_MARGIN) return 0;
-    const nx = bx / dist;
-    const ny = by / dist;
-    if (nx * dx + ny * dy <= 0.65) return 0;
+    const reach = pp.radius + bp.radius + KICK_MARGIN;
+    const dot = (bx * dx + by * dy) / dist;
+    const ready = dist < reach && dot > 0.65 && this.goodShot(p, ball, level, bx / dist, by / dist, own, target);
+    if (p.prevKick) {
+      if (!m.loading) return 0;
+      if (!ready && canLoad && dist < 130) return IN.KICK;
+      m.loading = false;
+      m.lastKick = 0;
+      return 0;
+    }
+    if (m.lastKick < level.rest) return 0;
+    if (ready) {
+      m.lastKick = 0;
+      return IN.KICK;
+    }
+    const toGoal = Math.hypot(target.x - ball.x, target.y - ball.y);
+    if (canLoad && dist > reach && dist < 100 && dot > 0.6 && toGoal > 150 && toGoal < 620 && this.rng() < level.load) {
+      m.loading = true;
+      return IN.KICK;
+    }
+    return 0;
+  }
+  goodShot(p, ball, level, nx, ny, own, target) {
+    const g = this.game;
+    const { playerPhysics: pp, ballPhysics: bp, field } = g.stadium;
     const out = -Math.sign(own.x);
-    if (nx * out < -0.1) return 0;
+    if (nx * out < -0.1) return false;
     if (level.patience > 0 && nx * out > 0) {
-      const vx = ball.vx + nx * pp.kickStrength;
-      const vy = ball.vy + ny * pp.kickStrength;
+      const power = kickPower(p.charge, pp);
+      const vx = ball.vx + nx * power;
+      const vy = ball.vy + ny * power;
       const t = (target.x - ball.x) / (vx || 1e-6);
       const y = this.fold(ball.y + vy * t, field.h - 10);
       const arrive = Math.hypot(vx, vy) - (1 - bp.damping) * Math.hypot(target.x - ball.x, target.y - ball.y);
       const onGoal = t > 0 && arrive > 2.6 && Math.abs(y - target.y) < target.half - 6;
       const pressed = g.players.some((q) => q.team === rival(p.team) && q.disc && Math.hypot(q.disc.x - ball.x, q.disc.y - ball.y) < 60);
       const deep = Math.abs(ball.x - own.x) < field.w * 0.55;
-      if (!onGoal && !pressed && !deep && this.rng() < level.patience) return 0;
+      if (!onGoal && !pressed && !deep && this.rng() < level.patience) return false;
     }
-    m.lastKick = 0;
-    return IN.KICK;
+    return true;
   }
   /** Refleja una coordenada contra las bandas ±lim. */
   fold(y, lim) {
@@ -1007,6 +1370,7 @@ var BotSquad = class {
     let input2 = 0;
     if (Math.abs(dx) > l * 0.383) input2 |= dx > 0 ? IN.RIGHT : IN.LEFT;
     if (Math.abs(dy) > l * 0.383) input2 |= dy > 0 ? IN.DOWN : IN.UP;
+    if (l > level.sprint) input2 |= IN.SPRINT;
     return input2;
   }
 };
@@ -1317,6 +1681,7 @@ var Renderer = class {
       this.effects(opt.dt, players, R);
     }
     c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    if (view && !opt.attract) this.pointer(view.ball);
     if (opt.banner) this.banner(opt.banner);
   }
   // Cámara: 70 % jugador propio + 30 % pelota, suavizada y limitada al estadio.
@@ -1349,6 +1714,28 @@ var Renderer = class {
     cam.y = lerp(cam.y, y, k);
     cam.z = cam.z === 0 ? z : lerp(cam.z, z, k);
   }
+  /** En canchas grandes la pelota puede salir de cuadro: flecha en el borde hacia ella. */
+  pointer(b) {
+    const { c, cam, w, h } = this;
+    const x = w / 2 + (b.x - cam.x) * cam.z;
+    const y = h / 2 + (b.y - cam.y) * cam.z;
+    if (x > -8 && x < w + 8 && y > -8 && y < h + 8) return;
+    const px = Math.max(30, Math.min(w - 30, x));
+    const py = Math.max(80, Math.min(h - 30, y));
+    c.save();
+    c.translate(px, py);
+    c.fillStyle = INK;
+    this.dot(0, 0, 19);
+    c.rotate(Math.atan2(y - py, x - px));
+    c.fillStyle = "#fffdf6";
+    c.beginPath();
+    c.moveTo(12, 0);
+    c.lineTo(-7, -9);
+    c.lineTo(-3, 0);
+    c.lineTo(-7, 9);
+    c.fill();
+    c.restore();
+  }
   dot(x, y, r) {
     const { c } = this;
     c.beginPath();
@@ -1362,7 +1749,7 @@ var Renderer = class {
     if (!s) return;
     c.save();
     c.translate(p.x, p.y);
-    c.fillStyle = p.armed ? "#fff" : INK;
+    c.fillStyle = p.charge > 0 ? "#fff" : INK;
     this.dot(0, 0, R);
     c.fillStyle = s.rim;
     this.dot(0, 0, R - 2.2);
@@ -1396,6 +1783,18 @@ var Renderer = class {
     c.textAlign = "center";
     c.textBaseline = "middle";
     c.fillText(p.number, 0, 0.8);
+    if (p.charge > 0) {
+      c.lineWidth = 4;
+      c.lineCap = "round";
+      c.strokeStyle = "rgba(30,12,34,.55)";
+      c.beginPath();
+      c.arc(0, 0, R + 5, 0, 7);
+      c.stroke();
+      c.strokeStyle = p.charge >= 1 ? "#ff5a4a" : "#fff";
+      c.beginPath();
+      c.arc(0, 0, R + 5, -1.571, -1.571 + p.charge * 6.2832);
+      c.stroke();
+    }
     c.restore();
   }
   /** La pelota es una chapita de gaseosa: borde dentado que gira al rodar. */
@@ -1750,306 +2149,6 @@ function joinRoom(sig, room) {
   });
 }
 
-// src/core/game.js
-var KO = GROUP.redKO | GROUP.blueKO;
-var Game = class {
-  constructor(stadium, { scoreLimit = 3, timeLimit = 3 } = {}) {
-    this.scoreLimit = scoreLimit;
-    this.timeLimit = timeLimit;
-    this.players = [];
-    this.events = [];
-    this.tick = 0;
-    this.phase = PHASE.WAITING_PLAYERS;
-    this.phaseTicks = 0;
-    this.paused = false;
-    this.resetMatch();
-    this.setStadium(stadium);
-  }
-  resetMatch() {
-    this.clock = 0;
-    this.score = [0, 0, 0];
-    this.kickTeam = RED;
-    this.overtime = false;
-    this.winner = SPEC;
-    this.lastTouch = 0;
-    this.lastKick = { id: 0, clock: 0 };
-    this.lastGoal = null;
-    this.touched = false;
-    for (const p of this.players) {
-      p.goals = 0;
-      p.ownGoals = 0;
-    }
-  }
-  setStadium(st) {
-    this.stadium = st;
-    this.segments = st.segments.map((s) => ({ ...s, baseGroup: s.cGroup }));
-    this.ball = makeDisc({ ...st.ballPhysics, cGroup: GROUP.ball, cMask: GROUP.all });
-    this.extras = st.discs.map(makeDisc);
-    this.moving = this.extras.filter((d) => d.invMass > 0);
-    for (const p of this.players) p.disc = null;
-    this.placeAll();
-  }
-  // ---------- jugadores ----------
-  addPlayer({ id, name, team = SPEC, bot = false, number }) {
-    const p = {
-      id,
-      name,
-      team: SPEC,
-      bot,
-      number: number ?? id,
-      input: 0,
-      prevKick: false,
-      armed: false,
-      disc: null,
-      goals: 0,
-      ownGoals: 0,
-      idle: 0,
-      level: null
-    };
-    this.players.push(p);
-    this.players.sort((a, b) => a.id - b.id);
-    if (team) this.setTeam(id, team);
-    return p;
-  }
-  removePlayer(id) {
-    this.players = this.players.filter((p) => p.id !== id);
-  }
-  getPlayer(id) {
-    return this.players.find((p) => p.id === id);
-  }
-  setTeam(id, team) {
-    const p = this.getPlayer(id);
-    if (!p || p.team === team) return;
-    p.team = team;
-    p.disc = null;
-    if (team) this.spawn(p);
-  }
-  spawn(p) {
-    const mates = this.players.filter((q) => q.team === p.team);
-    const [x, y] = this.spawnPoint(p.team, mates.indexOf(p));
-    p.disc = makeDisc({ ...this.stadium.playerPhysics, x, y, cGroup: teamGroup(p.team), cMask: this.playerMask(p.team) });
-    p.armed = false;
-  }
-  /** Formación: 1 al medio, luego pares abiertos, cada fila un poco más atrás. */
-  spawnPoint(team, i) {
-    const dir = team === RED ? -1 : 1;
-    const row = Math.floor((i + 1) / 2);
-    const side = i === 0 ? 0 : i % 2 ? -1 : 1;
-    const maxX = this.stadium.field.w - 30;
-    const maxY = this.stadium.field.h - 30;
-    const col = Math.floor(row / 3);
-    return [
-      dir * Math.min(maxX, this.stadium.spawnDistance + row % 3 * 38 + col * 45),
-      Math.max(-maxY, Math.min(maxY, side * ((row - 1) % 3 + 1) * 55))
-    ];
-  }
-  playerMask(team) {
-    const base = GROUP.ball | GROUP.red | GROUP.blue | GROUP.wall;
-    return this.kickoff ? base | teamKO(team) : base;
-  }
-  get kickoff() {
-    return this.phase === PHASE.KICKOFF_RESET || this.phase === PHASE.KICKOFF_ACTIVE;
-  }
-  /** Durante el saque, quien saca puede entrar al círculo desde su campo; el resto queda afuera. */
-  barrierGroup(group) {
-    const ko = group & KO;
-    if (ko === 0 || ko === KO) return group;
-    return ko === teamKO(this.kickTeam) ? group & ~KO : group | KO;
-  }
-  refreshMasks() {
-    for (const p of this.players) if (p.disc) p.disc.cMask = this.playerMask(p.team);
-    for (const s of this.segments) s.cGroup = this.kickoff ? this.barrierGroup(s.baseGroup) : s.baseGroup;
-  }
-  placeAll() {
-    Object.assign(this.ball, { x: 0, y: 0, px: 0, py: 0, vx: 0, vy: 0, hit: 0 });
-    this.stadium.discs.forEach((d, i) => {
-      Object.assign(this.extras[i], { x: d.x, y: d.y, px: d.x, py: d.y, vx: d.vx, vy: d.vy });
-    });
-    for (const p of this.players) if (p.team) this.spawn(p);
-    this.refreshMasks();
-  }
-  // ---------- ciclo del partido ----------
-  setPhase(phase) {
-    this.phase = phase;
-    this.phaseTicks = 0;
-    if (phase === PHASE.KICKOFF_RESET) {
-      this.touched = false;
-      this.placeAll();
-    } else {
-      this.refreshMasks();
-    }
-  }
-  start() {
-    this.resetMatch();
-    this.paused = false;
-    this.setPhase(PHASE.KICKOFF_RESET);
-  }
-  stop() {
-    this.paused = false;
-    this.setPhase(PHASE.WAITING_PLAYERS);
-    this.placeAll();
-  }
-  get running() {
-    return this.phase !== PHASE.WAITING_PLAYERS;
-  }
-  emit(type, x = 0, y = 0, who = 0) {
-    this.events.push({ type, x, y, who });
-  }
-  /** Un tick autoritativo completo. */
-  step() {
-    this.tick++;
-    if (!this.running || this.paused) return;
-    this.phaseTicks++;
-    switch (this.phase) {
-      case PHASE.KICKOFF_RESET:
-        if (this.phaseTicks >= RESET_TICKS) {
-          this.setPhase(PHASE.KICKOFF_ACTIVE);
-          this.emit(EV.WHISTLE);
-        }
-        return;
-      case PHASE.KICKOFF_ACTIVE:
-        this.stepPhysics();
-        if (this.touched || this.phaseTicks >= KICKOFF_TIMEOUT) this.setPhase(PHASE.PLAYING);
-        return;
-      case PHASE.PLAYING:
-        this.stepPhysics();
-        this.clock++;
-        if (!this.checkGoal()) this.checkTime();
-        return;
-      case PHASE.GOAL_SCORED:
-        this.stepPhysics();
-        if (this.phaseTicks >= GOAL_TICKS) {
-          if (this.isDecided()) this.finish();
-          else this.setPhase(PHASE.KICKOFF_RESET);
-        }
-        return;
-      case PHASE.GAME_OVER:
-        this.stepPhysics();
-        if (this.phaseTicks >= OVER_TICKS) this.stop();
-    }
-  }
-  isDecided() {
-    const [, r, b] = this.score;
-    if (this.overtime) return r !== b;
-    const byScore = this.scoreLimit > 0 && Math.max(r, b) >= this.scoreLimit;
-    const byTime = this.timeLimit > 0 && this.clock >= this.timeLimit * 60 * TPS && r !== b;
-    return byScore || byTime;
-  }
-  finish() {
-    this.winner = this.score[RED] > this.score[BLUE] ? RED : BLUE;
-    this.setPhase(PHASE.GAME_OVER);
-    this.emit(EV.END, 0, 0, this.winner);
-  }
-  checkTime() {
-    if (this.timeLimit <= 0 || this.overtime || this.clock < this.timeLimit * 60 * TPS) return;
-    if (this.score[RED] !== this.score[BLUE]) this.finish();
-    else {
-      this.overtime = true;
-      this.emit(EV.OVERTIME);
-    }
-  }
-  /** Cruce del recorrido de la pelota con la línea de meta (sección 5.1). */
-  checkGoal() {
-    const b = this.ball;
-    for (const g of this.stadium.goals) {
-      if (!segmentsCross(b.px, b.py, b.x, b.y, g.p0[0], g.p0[1], g.p1[0], g.p1[1])) continue;
-      const team = rival(g.team);
-      this.score[team]++;
-      this.kickTeam = g.team;
-      let p = this.getPlayer(this.lastTouch);
-      const shooter = this.getPlayer(this.lastKick.id);
-      if (p && p.team !== team && shooter?.team === team && this.clock - this.lastKick.clock < 90) p = shooter;
-      const own = !!p && p.team !== team;
-      if (p) own ? p.ownGoals++ : p.goals++;
-      this.lastGoal = { team, by: p?.id ?? 0, name: p?.name ?? "", own };
-      this.setPhase(PHASE.GOAL_SCORED);
-      this.emit(EV.GOAL, b.x, b.y, team);
-      return true;
-    }
-    return false;
-  }
-  // ---------- física ----------
-  stepPhysics() {
-    if (this.phase === PHASE.KICKOFF_RESET || !this.running || this.paused) return;
-    const { ball, extras, stadium } = this;
-    const pp = stadium.playerPhysics;
-    const active = this.players.filter((p) => p.disc);
-    for (const p of active) {
-      const d = p.disc;
-      const kick = (p.input & IN.KICK) !== 0;
-      if (kick && !p.prevKick) p.armed = true;
-      if (!kick) p.armed = false;
-      p.prevKick = kick;
-      p.idle = p.input === 0 ? p.idle + 1 : 0;
-      d.hit = 0;
-      if (p.armed) this.tryKick(p, pp);
-      const ix = (p.input & IN.RIGHT ? 1 : 0) - (p.input & IN.LEFT ? 1 : 0);
-      const iy = (p.input & IN.DOWN ? 1 : 0) - (p.input & IN.UP ? 1 : 0);
-      integrate(d, ix, iy, kick ? pp.kickingAcceleration : pp.acceleration, kick ? pp.kickingDamping : pp.damping);
-    }
-    ball.hit = 0;
-    integrate(ball, 0, 0, 0, ball.damping);
-    for (const d of extras) {
-      d.hit = 0;
-      if (d.invMass > 0) integrate(d, 0, 0, 0, d.damping);
-    }
-    let post = false;
-    for (let i = 0; i < active.length; i++) {
-      const a = active[i].disc;
-      if (collideDiscs(a, ball)) this.touch(active[i]);
-      for (let j = i + 1; j < active.length; j++) collideDiscs(a, active[j].disc);
-      for (const e of extras) collideDiscs(a, e);
-    }
-    const beforePost = ball.hit;
-    for (let i = 0; i < extras.length; i++) {
-      if (collideDiscs(ball, extras[i]) && ball.hit > beforePost) post = true;
-      for (let j = i + 1; j < extras.length; j++) collideDiscs(extras[i], extras[j]);
-    }
-    const soft = ball.hit;
-    this.collideStatic(ball);
-    for (const p of active) this.collideStatic(p.disc);
-    for (const d of this.moving) this.collideStatic(d);
-    if (post && ball.hit > 0.6) this.emit(EV.POST, ball.x, ball.y);
-    else if (ball.hit > soft && ball.hit > 0.8) this.emit(EV.BOUNCE, ball.x, ball.y);
-  }
-  collideStatic(d) {
-    const { planes, vertexes } = this.stadium;
-    for (const s of this.segments) collideSegment(d, s);
-    for (const v of vertexes) collideVertex(d, v);
-    for (const p of planes) collidePlane(d, p);
-  }
-  tryKick(p, pp) {
-    const d = p.disc;
-    let done = false;
-    const hit = (o) => {
-      const dx = o.x - d.x;
-      const dy = o.y - d.y;
-      const reach = d.radius + o.radius + KICK_MARGIN;
-      const d2 = dx * dx + dy * dy;
-      if (d2 > reach * reach || d2 === 0) return;
-      const l = Math.sqrt(d2);
-      const k = pp.kickStrength * o.invMass;
-      o.vx += dx / l * k;
-      o.vy += dy / l * k;
-      done = true;
-      if (o === this.ball) {
-        this.touch(p);
-        this.lastKick = { id: p.id, clock: this.clock };
-      }
-    };
-    hit(this.ball);
-    for (const o of this.moving) if (o.cGroup & GROUP.ball) hit(o);
-    if (done) {
-      p.armed = false;
-      this.emit(EV.KICK, d.x, d.y, p.id);
-    }
-  }
-  touch(p) {
-    this.touched = true;
-    if (this.phase === PHASE.KICKOFF_ACTIVE || this.phase === PHASE.PLAYING) this.lastTouch = p.id;
-  }
-};
-
 // src/net/protocol.js
 var MSG = { INPUT: 1, STATE: 2, PING: 3, PONG: 4 };
 var MAX_REDUNDANT = 12;
@@ -2059,7 +2158,7 @@ function encodeInputs(lastSeq, inputs) {
   v.setUint8(0, MSG.INPUT);
   v.setUint32(1, lastSeq);
   v.setUint8(5, n);
-  for (let i = 0; i < n; i++) v.setUint8(6 + i, inputs[inputs.length - n + i] & 31);
+  for (let i = 0; i < n; i++) v.setUint8(6 + i, inputs[inputs.length - n + i] & IN_MASK);
   return v.buffer;
 }
 function decodeInputs(buf) {
@@ -2068,7 +2167,7 @@ function decodeInputs(buf) {
   const last2 = v.getUint32(1);
   const n = v.getUint8(5);
   if (n > MAX_REDUNDANT || n > last2 || v.byteLength !== 6 + n) return null;
-  return Array.from({ length: n }, (_, i) => ({ seq: last2 - n + 1 + i, input: v.getUint8(6 + i) & 31 }));
+  return Array.from({ length: n }, (_, i) => ({ seq: last2 - n + 1 + i, input: v.getUint8(6 + i) & IN_MASK }));
 }
 function encodePing(type, t) {
   const v = new DataView(new ArrayBuffer(9));
@@ -2083,7 +2182,7 @@ function encodeState(game, events = []) {
   const players = game.players.filter((p) => p.disc);
   const discs = [game.ball, ...game.moving];
   const evs = events.slice(-20);
-  const v = new DataView(new ArrayBuffer(HEADER + discs.length * 16 + players.length * 19 + evs.length * 6));
+  const v = new DataView(new ArrayBuffer(HEADER + discs.length * 16 + players.length * 21 + evs.length * 6));
   v.setUint8(0, MSG.STATE);
   v.setUint32(1, game.tick);
   v.setUint32(ACK_OFFSET, 0);
@@ -2112,8 +2211,10 @@ function encodeState(game, events = []) {
   for (const p of players) {
     v.setUint8(o, p.id);
     v.setUint8(o + 1, p.input);
-    v.setUint8(o + 2, p.team | (p.armed ? 4 : 0) | (p.prevKick ? 8 : 0));
-    o += 3;
+    v.setUint8(o + 2, p.team | (p.prevKick ? 4 : 0));
+    v.setUint8(o + 3, p.charge);
+    v.setUint8(o + 4, p.shot);
+    o += 5;
     vec(p.disc);
   }
   for (const e of evs) {
@@ -2156,8 +2257,9 @@ function decodeState(buf) {
   for (let i = v.getUint8(23); i > 0; i--) s.discs.push(vec());
   for (let i = v.getUint8(24); i > 0; i--) {
     const id = v.getUint8(o), input2 = v.getUint8(o + 1), f = v.getUint8(o + 2);
-    o += 3;
-    s.players.push({ id, input: input2, team: f & 3, armed: !!(f & 4), prevKick: !!(f & 8), ...vec() });
+    const charge = v.getUint8(o + 3), shot = v.getUint8(o + 4);
+    o += 5;
+    s.players.push({ id, input: input2, team: f & 3, prevKick: !!(f & 4), charge, shot, ...vec() });
   }
   for (let i = v.getUint8(25); i > 0; i--) {
     s.events.push({ type: v.getUint8(o), who: v.getUint8(o + 1), x: v.getInt16(o + 2), y: v.getInt16(o + 4) });
@@ -2482,8 +2584,9 @@ var ClientRoom = class {
       if (!p.disc) continue;
       put(p.disc, v);
       p.input = v.input;
-      p.armed = v.armed;
       p.prevKick = v.prevKick;
+      p.charge = v.charge;
+      p.shot = v.shot;
     }
     if (phaseChanged) g.refreshMasks();
     this.pending = this.pending.filter((i) => i.seq > s.ack);
@@ -2543,7 +2646,7 @@ var ClientRoom = class {
       if (!p) continue;
       const isMe = q.id === this.id && mine;
       const pos = isMe ? mine : mix(A.players.find((x) => x.id === q.id), q);
-      players.push({ ...pos, id: q.id, team: q.team, armed: isMe ? p.armed : q.armed, name: p.name, number: p.number });
+      players.push({ ...pos, id: q.id, team: q.team, charge: (isMe ? p.charge : q.charge) / CHARGE_TICKS, name: p.name, number: p.number });
     }
     return { ball, players, discs: B.discs.slice(1).map((q, i) => mix(A.discs[i + 1], q)) };
   }
@@ -2563,12 +2666,23 @@ var ClientRoom = class {
 var WASD = { KeyW: IN.UP, KeyS: IN.DOWN, KeyA: IN.LEFT, KeyD: IN.RIGHT };
 var ARROWS = { ArrowUp: IN.UP, ArrowDown: IN.DOWN, ArrowLeft: IN.LEFT, ArrowRight: IN.RIGHT };
 var MAPS = {
-  uno: [{ ...WASD, ...ARROWS, Space: IN.KICK, KeyX: IN.KICK, ShiftLeft: IN.KICK, ShiftRight: IN.KICK }, {}],
+  uno: [{
+    ...WASD,
+    ...ARROWS,
+    Space: IN.SPRINT,
+    Enter: IN.SPRINT,
+    NumpadEnter: IN.SPRINT,
+    KeyX: IN.KICK,
+    KeyK: IN.KICK,
+    ShiftLeft: IN.KICK,
+    ShiftRight: IN.KICK
+  }, {}],
   dos: [
-    { ...WASD, Space: IN.KICK, ShiftLeft: IN.KICK },
-    { ...ARROWS, Enter: IN.KICK, NumpadEnter: IN.KICK, ShiftRight: IN.KICK, Numpad0: IN.KICK }
+    { ...WASD, Space: IN.SPRINT, KeyF: IN.KICK, ShiftLeft: IN.KICK },
+    { ...ARROWS, Enter: IN.SPRINT, NumpadEnter: IN.SPRINT, KeyL: IN.KICK, ShiftRight: IN.KICK, Numpad0: IN.KICK }
   ]
 };
+var HOLD = IN.KICK | IN.SPRINT;
 var typing = (e) => e.target instanceof HTMLElement && e.target.closest("input,select,textarea");
 var Input = class {
   constructor() {
@@ -2613,7 +2727,7 @@ var Input = class {
     this.touchTap = 0;
     return this.active ? out : [0, 0];
   }
-  bindTouch(stick, kick) {
+  bindTouch(stick, kick, sprint) {
     const knob = stick.firstElementChild;
     const move = (e) => {
       const r = stick.getBoundingClientRect();
@@ -2631,11 +2745,11 @@ var Input = class {
         if (Math.abs(x) > Math.hypot(x, y) * 0.383) b |= x > 0 ? IN.RIGHT : IN.LEFT;
         if (Math.abs(y) > Math.hypot(x, y) * 0.383) b |= y > 0 ? IN.DOWN : IN.UP;
       }
-      this.touch = this.touch & IN.KICK | b;
+      this.touch = this.touch & HOLD | b;
     };
     const end = () => {
       knob.style.transform = "";
-      this.touch &= IN.KICK;
+      this.touch &= HOLD;
     };
     stick.addEventListener("pointerdown", (e) => {
       stick.setPointerCapture(e.pointerId);
@@ -2643,16 +2757,18 @@ var Input = class {
     });
     stick.addEventListener("pointermove", (e) => stick.hasPointerCapture(e.pointerId) && move(e));
     for (const t of ["pointerup", "pointercancel"]) stick.addEventListener(t, end);
-    kick.addEventListener("pointerdown", (e) => {
-      e.preventDefault();
-      kick.setPointerCapture(e.pointerId);
-      this.touch |= IN.KICK;
-      this.touchTap |= IN.KICK;
-    });
-    for (const t of ["pointerup", "pointercancel"]) kick.addEventListener(t, () => {
-      this.touch &= ~IN.KICK;
-    });
-    kick.addEventListener("contextmenu", (e) => e.preventDefault());
+    for (const [button, bit] of [[kick, IN.KICK], [sprint, IN.SPRINT]]) {
+      button.addEventListener("pointerdown", (e) => {
+        e.preventDefault();
+        button.setPointerCapture(e.pointerId);
+        this.touch |= bit;
+        this.touchTap |= bit;
+      });
+      for (const t of ["pointerup", "pointercancel"]) button.addEventListener(t, () => {
+        this.touch &= ~bit;
+      });
+      button.addEventListener("contextmenu", (e) => e.preventDefault());
+    }
   }
 };
 
@@ -2663,7 +2779,7 @@ function gameView(game, alpha) {
   return {
     ball: at(game.ball),
     discs: game.moving.map(at),
-    players: game.players.filter((p) => p.disc).map((p) => ({ ...at(p.disc), id: p.id, team: p.team, armed: p.armed, name: p.name, number: p.number }))
+    players: game.players.filter((p) => p.disc).map((p) => ({ ...at(p.disc), id: p.id, team: p.team, charge: p.charge / CHARGE_TICKS, name: p.name, number: p.number }))
   };
 }
 var LocalSession = class {
@@ -2762,7 +2878,7 @@ var el = (tag, props = {}, ...kids) => {
   return n;
 };
 var OFFLINE = !!globalThis.TEJO_SIN_RED || !/^https?:$/.test(location.protocol) || !globalThis.RTCPeerConnection;
-var FIELDS = ["c-lado", "c-nivel", "c-goles", "c-min", "c-equipo", "c-nombre", "c-sala"];
+var FIELDS = ["c-tam", "c-lado", "c-nivel", "c-goles", "c-min", "c-equipo", "c-nombre", "c-sala"];
 var prefs = (() => {
   try {
     return JSON.parse(localStorage.getItem("tejo")) ?? {};
@@ -2797,6 +2913,7 @@ var mode = "solo";
 var stadiumId = STADIUMS.some((s) => s.id === prefs.cancha) ? prefs.cancha : "ochava";
 var custom = null;
 var stadiumData = (id) => id === "propia" && custom ? custom : STADIUMS.find((s) => s.id === id)?.data ?? STADIUMS[0].data;
+var sized = (id, field) => scaleStadium(stadiumData(id), Number($(field).value));
 function drawStadiums() {
   const all = [...STADIUMS, ...custom ? [{ id: "propia", data: custom, hint: "Cargada desde tu archivo" }] : []];
   $("lista-canchas").replaceChildren(...all.map((s) => {
@@ -2833,6 +2950,7 @@ $("archivo").addEventListener("change", (e) => {
   e.target.value = "";
   if (f) importStadium(f);
 });
+$("c-tam").addEventListener("change", () => attract());
 var touchDevice = matchMedia("(pointer: coarse)").matches;
 function setMode(m) {
   mode = m;
@@ -2840,7 +2958,7 @@ function setMode(m) {
   $("f-partido").hidden = m === "red";
   $("p-red").hidden = m !== "red";
   $("l-equipo").hidden = m === "duo";
-  $("teclas").textContent = m === "duo" ? "Limón: WASD y Espacio. Ciruela: flechas y Enter." : touchDevice ? "Palanca a la izquierda para correr, botón a la derecha para patear." : "Flechas o WASD para correr. Espacio, X o Shift para patear: hay que soltar y volver a apretar. Esc pausa.";
+  $("teclas").textContent = m === "duo" ? "Limón: WASD, Espacio corre, F o Shift patea. Ciruela: flechas, Enter corre, L o Shift derecho patea. Mantené la patada para cargarla y soltá." : touchDevice ? "Palanca para moverte y Correr para ir más rápido. Mantené Patear para cargar el disparo y soltá." : "Flechas o WASD para moverte. Espacio o Enter para correr. Mantené X, K o Shift para cargar el disparo y soltá para patear. Esc pausa.";
   if (m === "red") openOnline();
 }
 for (const b of document.querySelectorAll(".solapas button")) b.addEventListener("click", () => setMode(b.dataset.modo));
@@ -2860,7 +2978,7 @@ function use(s) {
   render.fx = [];
 }
 function attract() {
-  use(new LocalSession({ stadium: stadiumData(stadiumId), perSide: 3, level: "dificil", scoreLimit: 3, timeLimit: 3, humans: 0, attract: true }));
+  use(new LocalSession({ stadium: sized(stadiumId, "c-tam"), perSide: 3, level: "dificil", scoreLimit: 3, timeLimit: 3, humans: 0, attract: true }));
 }
 function toMenu(error) {
   attract();
@@ -2880,7 +2998,7 @@ function play(config) {
 $("f-partido").addEventListener("submit", (e) => {
   e.preventDefault();
   play({
-    stadium: stadiumData(stadiumId),
+    stadium: sized(stadiumId, "c-tam"),
     perSide: +$("c-lado").value,
     level: $("c-nivel").value,
     scoreLimit: +$("c-goles").value,
@@ -2924,7 +3042,7 @@ $("b-son").addEventListener("click", () => {
 });
 var syncSound = () => $("b-son").setAttribute("aria-pressed", String(sound.on));
 var zoom = (k) => {
-  render.zoom = Math.max(0.6, Math.min(1.8, render.zoom * k));
+  render.zoom = Math.max(0.4, Math.min(1.8, render.zoom * k));
 };
 $("b-mas").addEventListener("click", () => zoom(1.15));
 $("b-menos").addEventListener("click", () => zoom(1 / 1.15));
@@ -2933,7 +3051,7 @@ addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
     if (document.activeElement === $("c-msg")) $("c-msg").blur();
     else pause();
-  } else if (e.key === "Enter" && input.active && session.kind !== "local" && document.activeElement !== $("c-msg")) {
+  } else if (e.code === "KeyT" && input.active && session.kind !== "local" && document.activeElement !== $("c-msg")) {
     e.preventDefault();
     $("c-msg").focus();
   }
@@ -2942,7 +3060,7 @@ addEventListener("pointerdown", () => sound.unlock());
 document.addEventListener("visibilitychange", () => {
   if (document.hidden && session?.kind === "local" && !session.attract && $("pausa").hidden) pause(true);
 });
-input.bindTouch($("palanca"), $("b-patear"));
+input.bindTouch($("palanca"), $("b-patear"), $("b-correr"));
 var wsUrl = () => `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}`;
 var nick = () => $("c-nombre").value.trim() || "Jugador";
 var browser = null;
@@ -2998,7 +3116,7 @@ $("f-crear").addEventListener("submit", (e) => {
       sig.on("creada", (m) => ok(m.sala)).on("error", (m) => bad(new Error(m.motivo)));
       sig.send({ t: "crear", nombre: name, cancha: stadiumData(stadiumId).name, jugadores: 1, max: MAX_PLAYERS, publica });
     });
-    const room = new HostRoom({ stadium: stadiumData(stadiumId), hostName: nick(), seed: Math.random() * 2 ** 32 >>> 0, onChat: addChat });
+    const room = new HostRoom({ stadium: sized(stadiumId, "c-tam"), hostName: nick(), seed: Math.random() * 2 ** 32 >>> 0, onChat: addChat });
     room.setLimits(+$("c-goles").value, +$("c-min").value);
     let sent = "";
     room.onChange = () => {
@@ -3013,6 +3131,7 @@ $("f-crear").addEventListener("submit", (e) => {
     sig.on("cierre", () => addChat({ texto: "Se cortó el servidor de salas: el partido sigue, pero no puede entrar nadie más." }));
     enterRoom(new HostSession(room, sig), code, name);
     $("s-cancha").value = stadiumId;
+    $("s-tam").value = $("c-tam").value;
     $("s-goles").value = String(room.game.scoreLimit);
     $("s-min").value = String(room.game.timeLimit);
   });
@@ -3124,7 +3243,7 @@ $("b-pausar").addEventListener("click", () => {
 });
 $("b-volver").addEventListener("click", () => inGame());
 $("b-irse").addEventListener("click", () => toMenu());
-$("s-cancha").addEventListener("change", (e) => session.room.setStadium(stadiumData(e.target.value)));
+for (const id of ["s-cancha", "s-tam"]) $(id).addEventListener("change", () => session.room.setStadium(sized($("s-cancha").value, "s-tam")));
 for (const id of ["s-goles", "s-min"]) $(id).addEventListener("change", () => session.room.setLimits(+$("s-goles").value, +$("s-min").value));
 $("b-invitar").addEventListener("click", async () => {
   const url = `${location.origin}${location.pathname}?sala=${roomInfo.code}`;

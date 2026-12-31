@@ -1,7 +1,7 @@
 // Cliente: predicción local, reconciliación e interpolación (sección 6.1).
 import { Game } from '../core/game.js';
 import { loadStadium } from '../core/stadium.js';
-import { TICK_MS, PHASE } from '../core/constants.js';
+import { TICK_MS, PHASE, CHARGE_TICKS } from '../core/constants.js';
 import { MSG, encodeInputs, decodeState, encodePing } from './protocol.js';
 
 const INTERP_TICKS = 5; // cuánto en el pasado se ve lo remoto (~83 ms)
@@ -111,7 +111,7 @@ export class ClientRoom {
       if (p.team !== v.team) g.setTeam(v.id, v.team);
       if (!p.disc) continue;
       put(p.disc, v);
-      p.input = v.input; p.armed = v.armed; p.prevKick = v.prevKick;
+      p.input = v.input; p.prevKick = v.prevKick; p.charge = v.charge; p.shot = v.shot;
     }
     if (phaseChanged) g.refreshMasks();
     this.pending = this.pending.filter((i) => i.seq > s.ack);
@@ -174,7 +174,7 @@ export class ClientRoom {
       if (!p) continue;
       const isMe = q.id === this.id && mine;
       const pos = isMe ? mine : mix(A.players.find((x) => x.id === q.id), q);
-      players.push({ ...pos, id: q.id, team: q.team, armed: isMe ? p.armed : q.armed, name: p.name, number: p.number });
+      players.push({ ...pos, id: q.id, team: q.team, charge: (isMe ? p.charge : q.charge) / CHARGE_TICKS, name: p.name, number: p.number });
     }
     return { ball, players, discs: B.discs.slice(1).map((q, i) => mix(A.discs[i + 1], q)) };
   }

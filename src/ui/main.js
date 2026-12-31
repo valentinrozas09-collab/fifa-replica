@@ -1,5 +1,5 @@
 import { PHASE, TICK_MS, TPS, TEAM_NAME, SPEC, RED, BLUE } from '../core/constants.js';
-import { loadStadium, StadiumError } from '../core/stadium.js';
+import { loadStadium, scaleStadium, StadiumError } from '../core/stadium.js';
 import { STADIUMS } from '../core/stadiums.js';
 import { Renderer, goalText } from '../render/renderer.js';
 import { paintFloor } from '../render/floors.js';
@@ -15,7 +15,7 @@ const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.crea
 const OFFLINE = !!globalThis.TEJO_SIN_RED || !/^https?:$/.test(location.protocol) || !globalThis.RTCPeerConnection;
 
 // ---------- preferencias ----------
-const FIELDS = ['c-lado', 'c-nivel', 'c-goles', 'c-min', 'c-equipo', 'c-nombre', 'c-sala'];
+const FIELDS = ['c-tam', 'c-lado', 'c-nivel', 'c-goles', 'c-min', 'c-equipo', 'c-nombre', 'c-sala'];
 const prefs = (() => { try { return JSON.parse(localStorage.getItem('tejo')) ?? {}; } catch { return {}; } })();
 const save = () => { try { localStorage.setItem('tejo', JSON.stringify(prefs)); } catch { /* sin almacenamiento: se sigue igual */ } };
 for (const id of FIELDS) {
@@ -33,6 +33,8 @@ let mode = 'solo';
 let stadiumId = STADIUMS.some((s) => s.id === prefs.cancha) ? prefs.cancha : 'ochava';
 let custom = null; // cancha importada
 const stadiumData = (id) => (id === 'propia' && custom ? custom : STADIUMS.find((s) => s.id === id)?.data ?? STADIUMS[0].data);
+
+const sized = (id, field) => scaleStadium(stadiumData(id), Number($(field).value));
 
 // ---------- menú ----------
 function drawStadiums() {
@@ -63,6 +65,8 @@ async function importStadium(file) {
 }
 $('archivo').addEventListener('change', (e) => { const [f] = e.target.files; e.target.value = ''; if (f) importStadium(f); });
 
+$('c-tam').addEventListener('change', () => attract());
+
 const touchDevice = matchMedia('(pointer: coarse)').matches;
 function setMode(m) {
   mode = m;
@@ -71,9 +75,9 @@ function setMode(m) {
   $('p-red').hidden = m !== 'red';
   $('l-equipo').hidden = m === 'duo';
   $('teclas').textContent = m === 'duo'
-    ? 'Limón: WASD y Espacio. Ciruela: flechas y Enter.'
-    : touchDevice ? 'Palanca a la izquierda para correr, botón a la derecha para patear.'
-      : 'Flechas o WASD para correr. Espacio, X o Shift para patear: hay que soltar y volver a apretar. Esc pausa.';
+    ? 'Limón: WASD, Espacio corre, F o Shift patea. Ciruela: flechas, Enter corre, L o Shift derecho patea. Mantené la patada para cargarla y soltá.'
+    : touchDevice ? 'Palanca para moverte y Correr para ir más rápido. Mantené Patear para cargar el disparo y soltá.'
+      : 'Flechas o WASD para moverte. Espacio o Enter para correr. Mantené X, K o Shift para cargar el disparo y soltá para patear. Esc pausa.';
   if (m === 'red') openOnline();
 }
 for (const b of document.querySelectorAll('.solapas button')) b.addEventListener('click', () => setMode(b.dataset.modo));
@@ -97,7 +101,7 @@ function use(s) {
 
 /** Partido de bots de fondo mientras se está en el menú. */
 function attract() {
-  use(new LocalSession({ stadium: stadiumData(stadiumId), perSide: 3, level: 'dificil', scoreLimit: 3, timeLimit: 3, humans: 0, attract: true }));
+  use(new LocalSession({ stadium: sized(stadiumId, 'c-tam'), perSide: 3, level: 'dificil', scoreLimit: 3, timeLimit: 3, humans: 0, attract: true }));
 }
 function toMenu(error) {
   attract();
@@ -115,7 +119,7 @@ function play(config) {
 $('f-partido').addEventListener('submit', (e) => {
   e.preventDefault();
   play({
-    stadium: stadiumData(stadiumId), perSide: +$('c-lado').value, level: $('c-nivel').value,
+    stadium: sized(stadiumId, 'c-tam'), perSide: +$('c-lado').value, level: $('c-nivel').value,
     scoreLimit: +$('c-goles').value, timeLimit: +$('c-min').value, team: mode === 'duo' ? RED : +$('c-equipo').value, humans: mode === 'duo' ? 2 : 1,
   });
 });
@@ -150,7 +154,7 @@ $('b-salir').addEventListener('click', () => toMenu());
 $('b-menu').addEventListener('click', () => pause());
 $('b-son').addEventListener('click', () => { sound.on = !sound.on; prefs.sonido = sound.on; save(); syncSound(); });
 const syncSound = () => $('b-son').setAttribute('aria-pressed', String(sound.on));
-const zoom = (k) => { render.zoom = Math.max(0.6, Math.min(1.8, render.zoom * k)); };
+const zoom = (k) => { render.zoom = Math.max(0.4, Math.min(1.8, render.zoom * k)); };
 $('b-mas').addEventListener('click', () => zoom(1.15));
 $('b-menos').addEventListener('click', () => zoom(1 / 1.15));
 addEventListener('keydown', (e) => {
@@ -158,14 +162,14 @@ addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     if (document.activeElement === $('c-msg')) $('c-msg').blur();
     else pause();
-  } else if (e.key === 'Enter' && input.active && session.kind !== 'local' && document.activeElement !== $('c-msg')) {
+  } else if (e.code === 'KeyT' && input.active && session.kind !== 'local' && document.activeElement !== $('c-msg')) {
     e.preventDefault();
     $('c-msg').focus();
   }
 });
 addEventListener('pointerdown', () => sound.unlock());
 document.addEventListener('visibilitychange', () => { if (document.hidden && session?.kind === 'local' && !session.attract && $('pausa').hidden) pause(true); });
-input.bindTouch($('palanca'), $('b-patear'));
+input.bindTouch($('palanca'), $('b-patear'), $('b-correr'));
 
 // ---------- en línea ----------
 const wsUrl = () => `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`;
@@ -216,7 +220,7 @@ $('f-crear').addEventListener('submit', (e) => {
       sig.on('creada', (m) => ok(m.sala)).on('error', (m) => bad(new Error(m.motivo)));
       sig.send({ t: 'crear', nombre: name, cancha: stadiumData(stadiumId).name, jugadores: 1, max: MAX_PLAYERS, publica });
     });
-    const room = new HostRoom({ stadium: stadiumData(stadiumId), hostName: nick(), seed: (Math.random() * 2 ** 32) >>> 0, onChat: addChat });
+    const room = new HostRoom({ stadium: sized(stadiumId, 'c-tam'), hostName: nick(), seed: (Math.random() * 2 ** 32) >>> 0, onChat: addChat });
     room.setLimits(+$('c-goles').value, +$('c-min').value);
     let sent = '';
     room.onChange = () => {
@@ -228,6 +232,7 @@ $('f-crear').addEventListener('submit', (e) => {
     sig.on('cierre', () => addChat({ texto: 'Se cortó el servidor de salas: el partido sigue, pero no puede entrar nadie más.' }));
     enterRoom(new HostSession(room, sig), code, name);
     $('s-cancha').value = stadiumId;
+    $('s-tam').value = $('c-tam').value;
     $('s-goles').value = String(room.game.scoreLimit);
     $('s-min').value = String(room.game.timeLimit);
   });
@@ -324,7 +329,7 @@ $('b-empezar').addEventListener('click', () => (session.game.running ? session.r
 $('b-pausar').addEventListener('click', () => { session.room.pause(); drawLobby(); });
 $('b-volver').addEventListener('click', () => inGame());
 $('b-irse').addEventListener('click', () => toMenu());
-$('s-cancha').addEventListener('change', (e) => session.room.setStadium(stadiumData(e.target.value)));
+for (const id of ['s-cancha', 's-tam']) $(id).addEventListener('change', () => session.room.setStadium(sized($('s-cancha').value, 's-tam')));
 for (const id of ['s-goles', 's-min']) $(id).addEventListener('change', () => session.room.setLimits(+$('s-goles').value, +$('s-min').value));
 $('b-invitar').addEventListener('click', async () => {
   const url = `${location.origin}${location.pathname}?sala=${roomInfo.code}`;

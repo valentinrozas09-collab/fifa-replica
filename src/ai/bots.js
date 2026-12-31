@@ -1,15 +1,17 @@
 // Bots en tres capas (sección 7): percepción -> táctica -> control motor.
-// La única salida es el mismo byte de 5 bits que produce un jugador humano.
+// La única salida es el mismo byte de 6 bits que produce un jugador humano.
+import { kickPower } from '../core/game.js';
 import { IN, PHASE, KICK_MARGIN, rival, teamGroup } from '../core/constants.js';
 
 export const LEVELS = {
-  facil: { label: 'Fácil', delay: 15, horizon: 5, noise: 0.32, patience: 0, dead: 7, rest: 32 },
-  medio: { label: 'Medio', delay: 8, horizon: 15, noise: 0.17, patience: 0.35, dead: 5, rest: 22 },
-  dificil: { label: 'Difícil', delay: 4, horizon: 30, noise: 0.09, patience: 0.7, dead: 4, rest: 15 },
-  leyenda: { label: 'Leyenda', delay: 0, horizon: 45, noise: 0.015, patience: 1, dead: 3, rest: 9 },
+  facil: { label: 'Fácil', delay: 15, horizon: 5, noise: 0.32, patience: 0, dead: 7, rest: 32, sprint: Infinity, load: 0 },
+  medio: { label: 'Medio', delay: 8, horizon: 15, noise: 0.17, patience: 0.35, dead: 5, rest: 22, sprint: 170, load: 0.02 },
+  dificil: { label: 'Difícil', delay: 4, horizon: 30, noise: 0.09, patience: 0.7, dead: 4, rest: 15, sprint: 95, load: 0.06 },
+  leyenda: { label: 'Leyenda', delay: 0, horizon: 45, noise: 0.015, patience: 1, dead: 3, rest: 9, sprint: 60, load: 0.12 },
 };
 
 const PLAYER_SPEED = 2.2; // crucero, algo por debajo del máximo teórico de 2,4 px/tick
+const SPRINT_SPEED = 2.8; // promedio de un tramo que se corre en parte
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 /** Generador propio (mulberry32) para que las pruebas con bots sean repetibles. */
@@ -62,7 +64,7 @@ export class BotSquad {
 
   brain(p) {
     let m = this.brains.get(p.id);
-    if (!m) this.brains.set(p.id, (m = { role: 'delantero', aim: 0, aimTicks: 0, stuck: 0, lastKick: 0, dodge: 1, spot: null }));
+    if (!m) this.brains.set(p.id, (m = { role: 'delantero', aim: 0, aimTicks: 0, stuck: 0, lastKick: 0, dodge: 1, spot: null, loading: false }));
     return m;
   }
 
@@ -151,7 +153,7 @@ export class BotSquad {
     let spot = ball;
     for (let n = 0; n <= level.horizon; n += 3) {
       spot = predictBall(ball, n, bp.damping, field);
-      if (Math.hypot(spot.x - d.x, spot.y - d.y) - reach <= n * PLAYER_SPEED) break;
+      if (Math.hypot(spot.x - d.x, spot.y - d.y) - reach <= n * (level.sprint < 200 ? SPRINT_SPEED : PLAYER_SPEED)) break;
     }
 
     // Puntería: el palo más lejano al defensor que esté tapando, más el ruido del nivel.
@@ -204,7 +206,7 @@ export class BotSquad {
         ty = spot.y + dx * side * (off + 12) - dy * 12;
       }
     }
-    return this.steer(p, tx, ty, level) | this.maybeKick(p, ball, m, level, dx, dy, own, target);
+    return this.steer(p, tx, ty, level) | this.maybeKick(p, ball, m, level, dx, dy, own, target, true);
   }
 
   support(p, ball, m, level, mates) {
@@ -271,26 +273,50 @@ export class BotSquad {
   }
 
   // ---------- control motor ----------
-  maybeKick(p, ball, m, level, dx, dy, own, target) {
+  /** Decide la tecla de patada: toque corto, seguir cargando o soltar. */
+  maybeKick(p, ball, m, level, dx, dy, own, target, canLoad = false) {
     const g = this.game;
     m.lastKick++;
-    if (p.prevKick || m.lastKick < level.rest) return 0; // soltar la tecla antes de volver a patear
-    const { playerPhysics: pp, ballPhysics: bp, field } = g.stadium;
-    const d = p.disc;
-    const bx = ball.x - d.x;
-    const by = ball.y - d.y;
+    const { playerPhysics: pp, ballPhysics: bp } = g.stadium;
+    const bx = ball.x - p.disc.x;
+    const by = ball.y - p.disc.y;
     const dist = Math.hypot(bx, by) || 1;
-    if (dist >= pp.radius + bp.radius + KICK_MARGIN) return 0;
-    const nx = bx / dist;
-    const ny = by / dist;
-    if (nx * dx + ny * dy <= 0.65) return 0;
+    const reach = pp.radius + bp.radius + KICK_MARGIN;
+    const dot = (bx * dx + by * dy) / dist;
+    const ready = dist < reach && dot > 0.65 && this.goodShot(p, ball, level, bx / dist, by / dist, own, target);
+
+    if (p.prevKick) {
+      if (!m.loading) return 0; // era un toque: soltar ya
+      if (!ready && canLoad && dist < 130) return IN.KICK;
+      m.loading = false; // soltar: dispara, o se cancela si la pelota quedó lejos
+      m.lastKick = 0;
+      return 0;
+    }
+    if (m.lastKick < level.rest) return 0;
+    if (ready) {
+      m.lastKick = 0;
+      return IN.KICK;
+    }
+    // Llegando a la pelota bien perfilado y sin nadie encima: ir cargando el remate.
+    const toGoal = Math.hypot(target.x - ball.x, target.y - ball.y);
+    if (canLoad && dist > reach && dist < 100 && dot > 0.6 && toGoal > 150 && toGoal < 620 && this.rng() < level.load) {
+      m.loading = true;
+      return IN.KICK;
+    }
+    return 0;
+  }
+
+  goodShot(p, ball, level, nx, ny, own, target) {
+    const g = this.game;
+    const { playerPhysics: pp, ballPhysics: bp, field } = g.stadium;
     const out = -Math.sign(own.x);
-    if (nx * out < -0.1) return 0; // nunca hacia el arco propio
+    if (nx * out < -0.1) return false; // nunca hacia el arco propio
 
     // Los niveles altos no rematan a cualquier lado si nadie los presiona.
     if (level.patience > 0 && nx * out > 0) {
-      const vx = ball.vx + nx * pp.kickStrength;
-      const vy = ball.vy + ny * pp.kickStrength;
+      const power = kickPower(p.charge, pp);
+      const vx = ball.vx + nx * power;
+      const vy = ball.vy + ny * power;
       const t = (target.x - ball.x) / (vx || 1e-6);
       const y = this.fold(ball.y + vy * t, field.h - 10);
       // La pelota pierde velocidad en forma lineal con la distancia: exigir que llegue viva.
@@ -298,10 +324,9 @@ export class BotSquad {
       const onGoal = t > 0 && arrive > 2.6 && Math.abs(y - target.y) < target.half - 6;
       const pressed = g.players.some((q) => q.team === rival(p.team) && q.disc && Math.hypot(q.disc.x - ball.x, q.disc.y - ball.y) < 60);
       const deep = Math.abs(ball.x - own.x) < field.w * 0.55;
-      if (!onGoal && !pressed && !deep && this.rng() < level.patience) return 0;
+      if (!onGoal && !pressed && !deep && this.rng() < level.patience) return false;
     }
-    m.lastKick = 0;
-    return IN.KICK;
+    return true;
   }
 
   /** Refleja una coordenada contra las bandas ±lim. */
@@ -338,6 +363,7 @@ export class BotSquad {
     let input = 0;
     if (Math.abs(dx) > l * 0.383) input |= dx > 0 ? IN.RIGHT : IN.LEFT;
     if (Math.abs(dy) > l * 0.383) input |= dy > 0 ? IN.DOWN : IN.UP;
+    if (l > level.sprint) input |= IN.SPRINT;
     return input;
   }
 }

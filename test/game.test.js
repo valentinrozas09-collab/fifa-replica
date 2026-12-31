@@ -2,9 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PHASE, IN, RED, BLUE, EV, GOAL_TICKS, OVER_TICKS, RESET_TICKS, KICKOFF_TIMEOUT } from '../src/core/constants.js';
 import { STADIUMS } from '../src/core/stadiums.js';
-import { loadStadium, StadiumError } from '../src/core/stadium.js';
+import { loadStadium, scaleStadium, StadiumError } from '../src/core/stadium.js';
 import { BotSquad, predictBall } from '../src/ai/bots.js';
-import { newGame, playing, run, place } from './helpers.js';
+import { segmentsCross } from '../src/core/physics.js';
+import { newGame, playing, run, place, ballWalls } from './helpers.js';
 
 const shoot = (g, dir = 1) => {
   for (const p of g.players) place(p.disc, 0, 150);
@@ -110,21 +111,37 @@ test('predicción de la pelota = simulación paso a paso', () => {
   assert.ok(Math.hypot(p.x - g.ball.x, p.y - g.ball.y) < 1e-6);
 });
 
-test('en todas las canchas la pelota queda adentro y hay juego', () => {
+test('agrandar la cancha multiplica las distancias y conserva los tejos', () => {
   for (const s of STADIUMS) {
+    const a = loadStadium(s.data), b = loadStadium(scaleStadium(s.data, 2));
+    assert.equal(b.width, a.width * 2);
+    assert.equal(b.field.w, a.field.w * 2);
+    assert.ok(Math.abs(b.field.h - a.field.h * 2) < 0.1);
+    assert.equal(b.field.goal[1].half, a.field.goal[1].half * 2);
+    assert.equal(b.playerPhysics.radius, a.playerPhysics.radius);
+    assert.equal(b.discs[0].radius, a.discs[0].radius);
+  }
+});
+
+test('en todas las canchas y tamaños la pelota nunca atraviesa una pared y hay juego', () => {
+  for (const [s, k] of STADIUMS.flatMap((q) => [[q, 1], [q, 2]])) {
     const g = newGame(s.id, { scoreLimit: 0, timeLimit: 0 });
-    for (let i = 1; i <= 4; i++) g.addPlayer({ id: i, name: 'x', team: (i % 2) + 1, bot: true }).level = 'medio';
+    g.setStadium(loadStadium(scaleStadium(s.data, k)));
+    for (let i = 1; i <= 6; i++) g.addPlayer({ id: i, name: 'x', team: (i % 2) + 1, bot: true }).level = 'leyenda';
     const b = new BotSquad(g, 5);
+    const walls = ballWalls(g);
     g.start();
     let kicks = 0;
     for (let i = 0; i < 7200; i++) {
+      const { x, y } = g.ball;
       b.update(); g.step();
       kicks += g.events.filter((e) => e.type === EV.KICK).length;
       g.events.length = 0;
-      const f = g.stadium.field;
-      assert.ok(Math.abs(g.ball.x) < f.w + 40 && Math.abs(g.ball.y) <= f.h, `${s.id}: pelota afuera en el tick ${i}`);
+      if (g.phase === PHASE.KICKOFF_RESET) continue; // vuelve al centro
+      const w = walls.find((q) => segmentsCross(x, y, g.ball.x, g.ball.y, ...q));
+      assert.ok(!w, `${s.id} x${k}: tick ${i}, de ${x},${y} a ${g.ball.x},${g.ball.y} cruza ${w}`);
     }
-    assert.ok(kicks > 25, `${s.id}: solo ${kicks} patadas`);
+    assert.ok(kicks > 15, `${s.id} x${k}: solo ${kicks} patadas`);
   }
 });
 

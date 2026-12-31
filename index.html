@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Tejo FC</title>
-<meta name="claude:search" content="Tejo FC es un juego de fútbol con discos visto desde arriba, en español. Se corre, se choca y se patea una chapita con teclado o pantalla táctil, contra bots de cuatro niveles o entre dos personas en el mismo teclado. Tiene cinco canchas dibujadas (baldosa, tierra, parquet, piedra y adoquín) y equipos Limón y Ciruela. También llamado fútbol de tejos, soccer 2D de física o arcade de fútbol.">
+<meta name="claude:search" content="Tejo FC es un juego de fútbol con discos visto desde arriba, en español. Se corre, se choca y se patea una chapita con disparo cargado, con teclado o pantalla táctil, contra bots de cuatro niveles o entre dos personas en el mismo teclado. Tiene cinco canchas dibujadas (baldosa, tierra, parquet, piedra y adoquín) y equipos Limón y Ciruela. También llamado fútbol de tejos, soccer 2D de física o arcade de fútbol.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#14555c">
 <link rel="stylesheet" href="style.css">
@@ -41,6 +41,7 @@
       <p class="error" id="e-cancha" role="alert"></p>
     </fieldset>
     <div class="campos">
+      <label>Tamaño de cancha<select id="c-tam"><option value="1">Normal</option><option value="1.25">Grande</option><option value="1.5">Enorme</option><option value="2">Gigante</option></select></label>
       <label>Por lado<select id="c-lado"><option>1</option><option selected>2</option><option>3</option><option>4</option><option>5</option></select></label>
       <label>Nivel de bots<select id="c-nivel"><option value="facil">Fácil</option><option value="medio" selected>Medio</option><option value="dificil">Difícil</option><option value="leyenda">Leyenda</option></select></label>
       <label>Gana con<select id="c-goles"><option value="1">1 gol</option><option value="3" selected>3 goles</option><option value="5">5 goles</option><option value="10">10 goles</option><option value="0">Sin límite</option></select></label>
@@ -88,6 +89,7 @@
   <div class="columnas" id="s-equipos"></div>
   <div class="campos" id="s-host">
     <label>Cancha<select id="s-cancha"></select></label>
+    <label>Tamaño<select id="s-tam"><option value="1">Normal</option><option value="1.25">Grande</option><option value="1.5">Enorme</option><option value="2">Gigante</option></select></label>
     <label>Gana con<select id="s-goles"><option value="1">1 gol</option><option value="3">3 goles</option><option value="5">5 goles</option><option value="10">10 goles</option><option value="0">Sin límite</option></select></label>
     <label>Duración<select id="s-min"><option value="2">2 minutos</option><option value="3">3 minutos</option><option value="5">5 minutos</option><option value="10">10 minutos</option><option value="0">Sin límite</option></select></label>
     <label>Bots nuevos<select id="s-nivel"><option value="facil">Fácil</option><option value="medio" selected>Medio</option><option value="dificil">Difícil</option><option value="leyenda">Leyenda</option></select></label>
@@ -102,11 +104,12 @@
 
 <div id="chat" hidden>
   <ol id="c-log" aria-live="polite"></ol>
-  <form id="f-chat"><input id="c-msg" maxlength="140" placeholder="Escribir (Enter)" aria-label="Mensaje" autocomplete="off"></form>
+  <form id="f-chat"><input id="c-msg" maxlength="140" placeholder="Escribir (tecla T)" aria-label="Mensaje" autocomplete="off"></form>
 </div>
 
 <div id="tactil" hidden>
   <div id="palanca" aria-hidden="true"><i></i></div>
+  <button id="b-correr" type="button">Correr</button>
   <button id="b-patear" type="button">Patear</button>
 </div>
 

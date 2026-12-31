@@ -2,7 +2,7 @@
 // tick(entradas), view(alfa), takeEvents(), game, meId.
 import { Game } from '../core/game.js';
 import { loadStadium } from '../core/stadium.js';
-import { PHASE, RED, BLUE, rival } from '../core/constants.js';
+import { PHASE, RED, BLUE, CHARGE_TICKS, rival } from '../core/constants.js';
 import { BotSquad } from '../ai/bots.js';
 
 /** Interpola entre el tick anterior y el actual para pantallas de más de 60 Hz. */
@@ -12,7 +12,7 @@ export function gameView(game, alpha) {
   return {
     ball: at(game.ball),
     discs: game.moving.map(at),
-    players: game.players.filter((p) => p.disc).map((p) => ({ ...at(p.disc), id: p.id, team: p.team, armed: p.armed, name: p.name, number: p.number })),
+    players: game.players.filter((p) => p.disc).map((p) => ({ ...at(p.disc), id: p.id, team: p.team, charge: p.charge / CHARGE_TICKS, name: p.name, number: p.number })),
   };
 }
 

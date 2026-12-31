@@ -1,3 +1,5 @@
+import { IN_MASK } from '../core/constants.js';
+
 // Mensajes binarios del canal rápido (sección 6.1, "Compresión binaria").
 export const MSG = { INPUT: 1, STATE: 2, PING: 3, PONG: 4 };
 export const MAX_REDUNDANT = 12;
@@ -9,7 +11,7 @@ export function encodeInputs(lastSeq, inputs) {
   v.setUint8(0, MSG.INPUT);
   v.setUint32(1, lastSeq);
   v.setUint8(5, n);
-  for (let i = 0; i < n; i++) v.setUint8(6 + i, inputs[inputs.length - n + i] & 31);
+  for (let i = 0; i < n; i++) v.setUint8(6 + i, inputs[inputs.length - n + i] & IN_MASK);
   return v.buffer;
 }
 
@@ -19,7 +21,7 @@ export function decodeInputs(buf) {
   const last = v.getUint32(1);
   const n = v.getUint8(5);
   if (n > MAX_REDUNDANT || n > last || v.byteLength !== 6 + n) return null;
-  return Array.from({ length: n }, (_, i) => ({ seq: last - n + 1 + i, input: v.getUint8(6 + i) & 31 }));
+  return Array.from({ length: n }, (_, i) => ({ seq: last - n + 1 + i, input: v.getUint8(6 + i) & IN_MASK }));
 }
 
 export function encodePing(type, t) {
@@ -33,12 +35,12 @@ const HEADER = 29;
 export const ACK_OFFSET = 5;
 const clampI16 = (n) => Math.max(-32768, Math.min(32767, Math.round(n)));
 
-/** Estado completo. 16 bytes por disco móvil, 19 por jugador y 6 por evento. */
+/** Estado completo. 16 bytes por disco móvil, 21 por jugador y 6 por evento. */
 export function encodeState(game, events = []) {
   const players = game.players.filter((p) => p.disc);
   const discs = [game.ball, ...game.moving];
   const evs = events.slice(-20);
-  const v = new DataView(new ArrayBuffer(HEADER + discs.length * 16 + players.length * 19 + evs.length * 6));
+  const v = new DataView(new ArrayBuffer(HEADER + discs.length * 16 + players.length * 21 + evs.length * 6));
   v.setUint8(0, MSG.STATE);
   v.setUint32(1, game.tick);
   v.setUint32(ACK_OFFSET, 0);
@@ -64,8 +66,10 @@ export function encodeState(game, events = []) {
   for (const p of players) {
     v.setUint8(o, p.id);
     v.setUint8(o + 1, p.input);
-    v.setUint8(o + 2, p.team | (p.armed ? 4 : 0) | (p.prevKick ? 8 : 0));
-    o += 3;
+    v.setUint8(o + 2, p.team | (p.prevKick ? 4 : 0));
+    v.setUint8(o + 3, p.charge);
+    v.setUint8(o + 4, p.shot);
+    o += 5;
     vec(p.disc);
   }
   for (const e of evs) {
@@ -97,8 +101,9 @@ export function decodeState(buf) {
   for (let i = v.getUint8(23); i > 0; i--) s.discs.push(vec());
   for (let i = v.getUint8(24); i > 0; i--) {
     const id = v.getUint8(o), input = v.getUint8(o + 1), f = v.getUint8(o + 2);
-    o += 3;
-    s.players.push({ id, input, team: f & 3, armed: !!(f & 4), prevKick: !!(f & 8), ...vec() });
+    const charge = v.getUint8(o + 3), shot = v.getUint8(o + 4);
+    o += 5;
+    s.players.push({ id, input, team: f & 3, prevKick: !!(f & 4), charge, shot, ...vec() });
   }
   for (let i = v.getUint8(25); i > 0; i--) {
     s.events.push({ type: v.getUint8(o), who: v.getUint8(o + 1), x: v.getInt16(o + 2), y: v.getInt16(o + 4) });

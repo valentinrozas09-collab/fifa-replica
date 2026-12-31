@@ -58,9 +58,9 @@ function online(net) {
 }
 
 test('codificación de entradas: un byte por tick, ida y vuelta', () => {
-  const buf = encodeInputs(7, [1, 2, 31]);
+  const buf = encodeInputs(7, [1, 2, 63]);
   assert.equal(buf.byteLength, 9);
-  assert.deepEqual(decodeInputs(buf), [{ seq: 5, input: 1 }, { seq: 6, input: 2 }, { seq: 7, input: 31 }]);
+  assert.deepEqual(decodeInputs(buf), [{ seq: 5, input: 1 }, { seq: 6, input: 2 }, { seq: 7, input: 63 }]);
   assert.equal(decodeInputs(new ArrayBuffer(3)), null);
   const liar = encodeInputs(7, [1, 2]); new DataView(liar).setUint8(5, 9);
   assert.equal(decodeInputs(liar), null);
@@ -68,12 +68,12 @@ test('codificación de entradas: un byte por tick, ida y vuelta', () => {
 
 test('codificación del estado: ida y vuelta, y mucho más chico que JSON', () => {
   const g = playing();
-  g.ball.vx = 1.25; g.score = [0, 2, 1]; g.overtime = true; g.players[0].armed = true;
+  g.ball.vx = 1.25; g.score = [0, 2, 1]; g.overtime = true; g.players[0].charge = 42; g.players[0].shot = 3;
   const buf = encodeState(g, [{ type: 1, who: 2, x: -30.4, y: 12 }]);
   const s = decodeState(buf);
   assert.equal(s.discs[0].vx, 1.25);
   assert.deepEqual(s.score, [0, 2, 1]);
-  assert.ok(s.overtime && s.players[0].armed && s.phase === PHASE.PLAYING);
+  assert.ok(s.overtime && s.players[0].charge === 42 && s.players[0].shot === 3 && s.phase === PHASE.PLAYING);
   assert.deepEqual(s.events, [{ type: 1, who: 2, x: -30, y: 12 }]);
   assert.ok(buf.byteLength < JSON.stringify(s).length / 4);
 });
@@ -92,7 +92,7 @@ test('reconciliación: sin pérdida no hay correcciones y ambos terminan iguales
   const { host, client, step } = online({ lat: 50 });
   step(80);
   client.corrections = 0;
-  const keys = [IN.RIGHT, IN.DOWN, IN.LEFT | IN.UP, IN.UP | IN.KICK, 0];
+  const keys = [IN.RIGHT | IN.SPRINT, IN.DOWN, IN.LEFT | IN.UP, IN.UP | IN.KICK, 0];
   step(300, 0, (i) => keys[Math.floor(i / 23) % 5]);
   assert.equal(client.corrections, 0);
   step(400); // hasta que el disco quede quieto: el cliente va unos ticks adelantado

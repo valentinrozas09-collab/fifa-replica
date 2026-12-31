@@ -40,8 +40,18 @@ const checks = {
     await p.keyboard.up('ArrowUp');
     const b = await me(p);
     assert.ok(b.y < a.y - 10, `no se movió: ${a.y} -> ${b.y}`);
-    await p.waitForTimeout(2500);
+    // Espacio y Enter aceleran; la patada mantenida carga.
+    for (const key of ['Space', 'Enter']) {
+      await p.keyboard.down('ArrowLeft');
+      await p.keyboard.down(key);
+      await p.waitForFunction(() => tejo.session.game.getPlayer(tejo.session.meId).input === (4 | 32));
+      await p.keyboard.up(key);
+      await p.keyboard.up('ArrowLeft');
+    }
+    await p.keyboard.down('KeyX');
+    await p.waitForFunction(() => tejo.session.game.getPlayer(tejo.session.meId).charge > 40);
     await snap(p, 'juego');
+    await p.keyboard.up('KeyX');
     await p.keyboard.press('Escape');
     assert.ok(await p.isVisible('#pausa'));
     const t = await p.evaluate(() => tejo.session.game.clock);
@@ -54,11 +64,13 @@ const checks = {
   async 'gol, resultado y revancha'() {
     const p = await open(url);
     await p.click('label:has(#cancha-faroles)');
+    await p.selectOption('#c-tam', '2');
     await p.selectOption('#c-goles', '1');
     await p.click('#b-jugar');
     await phase(p, 2);
-    await p.evaluate(() => { const g = tejo.session.game; g.setPhase(3); Object.assign(g.ball, { x: 540, y: 0, vx: 15, vy: 0 }); });
+    await p.evaluate(() => { const g = tejo.session.game; g.setPhase(3); Object.assign(g.ball, { x: 1110, y: 0, vx: 15, vy: 0 }); });
     await phase(p, 4);
+    assert.equal(await p.evaluate(() => tejo.session.game.stadium.field.w), 1120);
     await p.waitForTimeout(350);
     await snap(p, 'gol');
     await p.waitForSelector('#pausa:not([hidden])', { timeout: 15000 });
@@ -87,6 +99,8 @@ const checks = {
     assert.match(await h.textContent('#s-equipos > div:nth-child(3)'), /<b>Beto<\/b>/, 'el nombre se muestra como texto');
     await h.click('#s-equipos > div:nth-child(1) footer button:nth-child(2)');
     await h.waitForTimeout(200);
+    await h.selectOption('#s-tam', '1.5');
+    await c.waitForFunction(() => tejo.session.game.stadium.field.w === 720);
     await snap(h, 'sala');
     await h.click('#b-empezar');
     await phase(c, 2);
@@ -95,12 +109,15 @@ const checks = {
     await c.keyboard.down('ArrowDown');
     await c.waitForTimeout(600);
     await c.keyboard.up('ArrowDown');
-    await c.waitForTimeout(700);
+    // Comparar recién cuando el disco frenó en los dos lados: el visitante va unos ticks adelantado.
+    const still = (page) => page.waitForFunction(() => { const d = tejo.session.game.players.find((p) => p.team === 2).disc; return Math.hypot(d.vx, d.vy) < 1e-3; });
+    await Promise.all([still(h), still(c)]);
+    await c.waitForTimeout(300);
     const mine = await me(c);
     const real = await h.evaluate(() => { const d = tejo.session.game.players.find((p) => p.team === 2).disc; return { x: d.x, y: d.y }; });
     assert.ok(mine.y > a.y + 20, 'el visitante se movió');
-    assert.ok(Math.hypot(mine.x - real.x, mine.y - real.y) < 1, `desincronizado: ${JSON.stringify([mine, real])}`);
-    await c.keyboard.press('Enter');
+    assert.ok(Math.hypot(mine.x - real.x, mine.y - real.y) < 0.05, `desincronizado: ${JSON.stringify([mine, real])}`);
+    await c.keyboard.press('KeyT');
     await c.keyboard.type('hola wasd');
     await c.keyboard.press('Enter');
     await h.waitForFunction(() => document.getElementById('c-log').textContent.includes('hola wasd'));
@@ -112,13 +129,15 @@ const checks = {
   },
 
   async 'celular: controles táctiles y sin desborde horizontal'() {
-    const p = await open(url, { viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true });
+    const p = await open(url, { viewport: { width: 360, height: 780 }, hasTouch: true, isMobile: true });
     assert.ok(await p.evaluate(() => document.getElementById('menu').scrollWidth <= document.getElementById('menu').clientWidth));
     await snap(p, 'celular-menu');
     await p.click('#b-jugar');
     await phase(p, 2);
     const a = await me(p);
     const box = await p.locator('#palanca').boundingBox();
+    const [run, kick] = await Promise.all(['#b-correr', '#b-patear'].map((s) => p.locator(s).boundingBox()));
+    assert.ok(run.x > box.x + box.width && kick.x > box.x + box.width && run.y > kick.y + kick.height, 'los botones no se pisan');
     await p.mouse.move(box.x + 69, box.y + 69);
     await p.mouse.down();
     await p.mouse.move(box.x + 10, box.y + 69);

@@ -32,12 +32,20 @@ export const PLAYER_PHYSICS = {
   kickingAcceleration: 0.07,
   kickingDamping: 0.96,
   kickStrength: 5,
+  sprintFactor: 1.5, // aceleración (y por lo tanto velocidad máxima) al correr
+  chargeFactor: 2.2, // potencia de la patada con la carga completa
 };
 export const BALL_PHYSICS = { radius: 10, bCoef: 0.5, invMass: 1, damping: 0.99 };
 export const KICK_MARGIN = 4;
 
-// Entrada de un jugador: 5 bits en un byte.
-export const IN = { UP: 1, DOWN: 2, LEFT: 4, RIGHT: 8, KICK: 16 };
+// Patada cargada: se mantiene para cargar y sale al soltar.
+export const CHARGE_TICKS = 60;
+// Tras soltar, el disparo sigue disponible estos ticks por si la pelota está llegando.
+export const SHOT_TICKS = 8;
+
+// Entrada de un jugador: 6 bits en un byte.
+export const IN = { UP: 1, DOWN: 2, LEFT: 4, RIGHT: 8, KICK: 16, SPRINT: 32 };
+export const IN_MASK = 63;
 
 export const PHASE = {
   WAITING_PLAYERS: 0,

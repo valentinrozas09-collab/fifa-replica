@@ -7,7 +7,7 @@
 | 2.1 | Parámetros de jugador y pelota | `core/constants.js` | velocidad terminal 2,4 y 1,68 px/tick |
 | 2.2 | Euler semi-implícito y diagonal normalizada | `core/physics.js` `integrate` | diagonal = recta |
 | 3.1 | Disco contra disco, restitución = producto de `bCoef` | `collideDiscs` | conservación de impulso |
-| 3.2 | Patada: margen de 4 px, impulso 5, sin repetición automática | `core/game.js` `tryKick` | una patada por pulsación |
+| 3.2 | Patada: margen de 4 px, impulso base 5, sin repetición automática | `core/game.js` `tryKick` | una patada por pulsación |
 | 3.3 | Segmentos, arcos, vértices y planos | `core/physics.js` | arco por dentro, por fuera y fuera de sector |
 | 4 | Estadios JSON con validación | `core/stadium.js` | archivos inválidos rechazados |
 | 4.1 | Máscaras de bits | `canCollide` | exigidas en ambos sentidos |
@@ -15,7 +15,7 @@
 | 5.1 | Gol por cruce de segmentos | `checkGoal` | gol a 80 px/tick |
 | 6 | Estrella P2P, señalización WebSocket, dos DataChannel | `net/rtc.js`, `server/` | sala real en Chromium |
 | 6.1 | Autoridad del anfitrión, predicción, reconciliación, interpolación, binario | `net/host.js`, `net/client.js`, `net/protocol.js` | 120 ms ± 40 ms con 10 % de pérdida |
-| 7 | Bots con entrada de 5 bits, tres capas, cuatro niveles | `ai/bots.js` | juego en todas las canchas |
+| 7 | Bots con la misma entrada que una persona, tres capas, cuatro niveles | `ai/bots.js` | juego en todas las canchas |
 | 8 | Orden de pintado, halo propio, cámara 70/30 | `render/renderer.js` | capturas |
 
 ## Huecos del documento y cómo se resolvieron
@@ -30,7 +30,10 @@
 ## Distinto a propósito
 
 - Nombre, equipos (Limón y Ciruela), colores, canchas, dibujo de tejos y pelota, y sonidos son propios; no se usó la paleta sugerida en la sección 8. En los archivos de cancha se conservan `red` y `blue` como identificadores técnicos.
-- El aro blanco indica patada lista: se apaga al patear aunque se siga apretando.
+- **Correr.** Un sexto bit de entrada multiplica la aceleración por 1,5: la velocidad máxima pasa de 2,4 a 3,6 px/tick. Sigue entrando en un byte.
+- **Patada cargada.** El documento patea al apretar, con impulso fijo de 5. Acá se carga al mantener y sale al soltar, de 5 a 11 en un segundo. Tras soltar quedan 8 ticks de margen por si la pelota está llegando. Mientras se carga rige la aceleración reducida del documento (0,07).
+- **Tamaño de cancha.** Escala todas las distancias del estadio, arcos incluidos, y deja igual tejos, pelota y obstáculos.
+- El aro blanco del documento ahora es un aro que se llena con la carga.
 
 ## Límites conocidos
 

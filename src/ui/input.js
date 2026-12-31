@@ -1,15 +1,17 @@
-// Teclado y pantalla táctil -> el byte de 5 bits de la sección 6.1.
+// Teclado y pantalla táctil -> el byte de entrada de la sección 6.1 (con un bit más, para correr).
 import { IN } from '../core/constants.js';
 
 const WASD = { KeyW: IN.UP, KeyS: IN.DOWN, KeyA: IN.LEFT, KeyD: IN.RIGHT };
 const ARROWS = { ArrowUp: IN.UP, ArrowDown: IN.DOWN, ArrowLeft: IN.LEFT, ArrowRight: IN.RIGHT };
 const MAPS = {
-  uno: [{ ...WASD, ...ARROWS, Space: IN.KICK, KeyX: IN.KICK, ShiftLeft: IN.KICK, ShiftRight: IN.KICK }, {}],
+  uno: [{ ...WASD, ...ARROWS, Space: IN.SPRINT, Enter: IN.SPRINT, NumpadEnter: IN.SPRINT,
+    KeyX: IN.KICK, KeyK: IN.KICK, ShiftLeft: IN.KICK, ShiftRight: IN.KICK }, {}],
   dos: [
-    { ...WASD, Space: IN.KICK, ShiftLeft: IN.KICK },
-    { ...ARROWS, Enter: IN.KICK, NumpadEnter: IN.KICK, ShiftRight: IN.KICK, Numpad0: IN.KICK },
+    { ...WASD, Space: IN.SPRINT, KeyF: IN.KICK, ShiftLeft: IN.KICK },
+    { ...ARROWS, Enter: IN.SPRINT, NumpadEnter: IN.SPRINT, KeyL: IN.KICK, ShiftRight: IN.KICK, Numpad0: IN.KICK },
   ],
 };
+const HOLD = IN.KICK | IN.SPRINT; // lo que manejan los botones, no la palanca
 const typing = (e) => e.target instanceof HTMLElement && e.target.closest('input,select,textarea');
 
 export class Input {
@@ -47,7 +49,7 @@ export class Input {
     return this.active ? out : [0, 0];
   }
 
-  bindTouch(stick, kick) {
+  bindTouch(stick, kick, sprint) {
     const knob = stick.firstElementChild;
     const move = (e) => {
       const r = stick.getBoundingClientRect();
@@ -62,19 +64,21 @@ export class Input {
         if (Math.abs(x) > Math.hypot(x, y) * 0.383) b |= x > 0 ? IN.RIGHT : IN.LEFT;
         if (Math.abs(y) > Math.hypot(x, y) * 0.383) b |= y > 0 ? IN.DOWN : IN.UP;
       }
-      this.touch = (this.touch & IN.KICK) | b;
+      this.touch = (this.touch & HOLD) | b;
     };
-    const end = () => { knob.style.transform = ''; this.touch &= IN.KICK; };
+    const end = () => { knob.style.transform = ''; this.touch &= HOLD; };
     stick.addEventListener('pointerdown', (e) => { stick.setPointerCapture(e.pointerId); move(e); });
     stick.addEventListener('pointermove', (e) => stick.hasPointerCapture(e.pointerId) && move(e));
     for (const t of ['pointerup', 'pointercancel']) stick.addEventListener(t, end);
-    kick.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
-      kick.setPointerCapture(e.pointerId);
-      this.touch |= IN.KICK;
-      this.touchTap |= IN.KICK;
-    });
-    for (const t of ['pointerup', 'pointercancel']) kick.addEventListener(t, () => { this.touch &= ~IN.KICK; });
-    kick.addEventListener('contextmenu', (e) => e.preventDefault());
+    for (const [button, bit] of [[kick, IN.KICK], [sprint, IN.SPRINT]]) {
+      button.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        button.setPointerCapture(e.pointerId);
+        this.touch |= bit;
+        this.touchTap |= bit;
+      });
+      for (const t of ['pointerup', 'pointercancel']) button.addEventListener(t, () => { this.touch &= ~bit; });
+      button.addEventListener('contextmenu', (e) => e.preventDefault());
+    }
   }
 }

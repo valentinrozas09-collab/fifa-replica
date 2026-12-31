@@ -20,13 +20,17 @@ npm start
 
 Después, abrir <http://localhost:3000>.
 
-| | Correr | Patear |
-|---|---|---|
-| Un jugador | Flechas o WASD | Espacio, X o Shift |
-| Dos: Limón | WASD | Espacio |
-| Dos: Ciruela | Flechas | Enter |
+| | Moverse | Correr más rápido | Patear |
+|---|---|---|---|
+| Un jugador | Flechas o WASD | Espacio o Enter | X, K o Shift |
+| Dos: Limón | WASD | Espacio | F o Shift izquierdo |
+| Dos: Ciruela | Flechas | Enter | L o Shift derecho |
 
-`Esc` pausa o abre la sala. En celular aparecen palanca y botón.
+La patada se carga manteniendo la tecla y sale al soltarla: un toque da la potencia base y un segundo da 2,2 veces más. El aro alrededor del tejo muestra la carga.
+
+`Esc` pausa o abre la sala. `T` abre el chat en línea. En celular aparecen palanca y botones.
+
+El tamaño de cancha (Normal, Grande, Enorme o Gigante) se elige en el menú y vale para cualquier cancha, también las importadas. Los botones − y + alejan o acercan la cámara.
 
 ## Publicar el servidor
 

@@ -23,6 +23,16 @@ test('velocidad terminal: 2,4 px/tick corriendo y 1,68 con la patada apretada', 
   near(d.vx, 1.68, 1e-3);
 });
 
+test('correr: 3,6 px/tick, un 50 % más', () => {
+  const g = playing('faroles');
+  const p = g.getPlayer(1);
+  place(g.ball, 0, 200);
+  place(p.disc, -560, 0);
+  p.input = IN.RIGHT | IN.SPRINT;
+  run(g, 200);
+  near(p.disc.vx, 3.6, 1e-2);
+});
+
 test('la diagonal no es más rápida que la recta', () => {
   const a = disc({}), b = disc({});
   for (let i = 0; i < 100; i++) { integrate(a, 1, 0, 0.1, 0.96); integrate(b, 1, 1, 0.1, 0.96); }
@@ -45,22 +55,45 @@ test('las máscaras de colisión se exigen en los dos sentidos', () => {
   assert.equal(collideDiscs(a, b), false);
 });
 
-test('patada: impulso de 5 en la normal, una sola vez hasta soltar la tecla', () => {
+/** Mantiene la patada `ticks`, suelta y devuelve la velocidad con que sale la pelota. */
+function shot(ticks, gap = 28.5) {
   const g = playing();
   const p = g.getPlayer(1);
   place(p.disc, 0, 0);
-  place(g.ball, 28.5, 0); // dentro del margen de 4 px, sin contacto
+  place(g.ball, gap, 0); // 28,5: dentro del margen de 4 px, sin contacto
   p.input = IN.KICK;
+  run(g, ticks);
+  assert.equal(g.ball.vx, 0, 'mientras se mantiene no sale');
+  p.input = 0;
   g.step();
-  near(g.ball.vx, 5 * 0.99);
-  assert.equal(p.armed, false);
+  return { v: g.ball.vx / 0.99, g, p };
+}
+
+test('patada: un toque da 5, crece con el tiempo y llega a 11 al segundo', () => {
+  near(shot(1).v, 5);
+  const mid = shot(30).v;
+  assert.ok(mid > 7 && mid < 9, `media carga: ${mid}`);
+  near(shot(60).v, 11);
+  near(shot(300).v, 11); // tope
+  assert.equal(shot(60, 29.5).v, 0, 'fuera del margen no patea');
+});
+
+test('patada: un disparo por pulsación, con margen breve si la pelota está llegando', () => {
+  const { g, p } = shot(10);
+  assert.equal(p.charge, 0);
   place(g.ball, 28.5, 0);
-  g.step();
-  assert.equal(g.ball.vx, 0, 'mantener apretado no vuelve a patear');
-  p.input = 0; g.step();
-  place(g.ball, 29.5, 0);
-  p.input = IN.KICK; g.step();
-  assert.equal(g.ball.vx, 0, 'fuera del margen no patea');
+  run(g, 5);
+  assert.equal(g.ball.vx, 0);
+  const late = shot(60, 40);
+  run(late.g, 3);
+  place(late.g.ball, 28.5, 0);
+  late.g.step();
+  near(late.g.ball.vx / 0.99, 11);
+  const gone = shot(60, 40);
+  run(gone.g, 10);
+  place(gone.g.ball, 28.5, 0);
+  gone.g.step();
+  assert.equal(gone.g.ball.vx, 0, 'pasado el margen se pierde');
 });
 
 test('arco: rebota por dentro, por fuera, y no existe fuera de su sector', () => {

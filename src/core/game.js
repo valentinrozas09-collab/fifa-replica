@@ -1,7 +1,7 @@
 // Reglas del partido y máquina de estados (sección 5). El anfitrión corre esta clase
 // completa; los clientes la usan solo para predecir física (stepPhysics).
 import {
-  PHASE, RESET_TICKS, GOAL_TICKS, OVER_TICKS, KICKOFF_TIMEOUT, KICK_MARGIN, TPS,
+  PHASE, RESET_TICKS, GOAL_TICKS, OVER_TICKS, KICKOFF_TIMEOUT, KICK_MARGIN, TPS, CHARGE_TICKS, SHOT_TICKS,
   GROUP, IN, RED, BLUE, SPEC, EV, teamGroup, teamKO, rival,
 } from './constants.js';
 import {
@@ -9,6 +9,9 @@ import {
 } from './physics.js';
 
 const KO = GROUP.redKO | GROUP.blueKO;
+
+/** Un toque da la potencia base; crece en forma lineal hasta la carga completa. */
+export const kickPower = (charge, pp) => pp.kickStrength * (1 + (Math.max(0, charge - 1) / (CHARGE_TICKS - 1)) * (pp.chargeFactor - 1));
 
 export class Game {
   constructor(stadium, { scoreLimit = 3, timeLimit = 3 } = {}) {
@@ -51,7 +54,7 @@ export class Game {
   // ---------- jugadores ----------
   addPlayer({ id, name, team = SPEC, bot = false, number }) {
     const p = {
-      id, name, team: SPEC, bot, number: number ?? id, input: 0, prevKick: false, armed: false,
+      id, name, team: SPEC, bot, number: number ?? id, input: 0, prevKick: false, charge: 0, shot: 0,
       disc: null, goals: 0, ownGoals: 0, idle: 0, level: null,
     };
     this.players.push(p);
@@ -75,7 +78,8 @@ export class Game {
     const mates = this.players.filter((q) => q.team === p.team);
     const [x, y] = this.spawnPoint(p.team, mates.indexOf(p));
     p.disc = makeDisc({ ...this.stadium.playerPhysics, x, y, cGroup: teamGroup(p.team), cMask: this.playerMask(p.team) });
-    p.armed = false;
+    p.charge = 0;
+    p.shot = 0;
   }
 
   /** Formación: 1 al medio, luego pares abiertos, cada fila un poco más atrás. */
@@ -239,15 +243,23 @@ export class Game {
     for (const p of active) {
       const d = p.disc;
       const kick = (p.input & IN.KICK) !== 0;
-      if (kick && !p.prevKick) p.armed = true;
-      if (!kick) p.armed = false;
+      if (kick) {
+        if (!p.prevKick) p.charge = 0;
+        p.shot = 0;
+        if (p.charge < CHARGE_TICKS) p.charge++;
+      } else if (p.prevKick) p.shot = SHOT_TICKS;
       p.prevKick = kick;
       p.idle = p.input === 0 ? p.idle + 1 : 0;
       d.hit = 0;
-      if (p.armed) this.tryKick(p, pp);
+      if (p.shot > 0) {
+        this.tryKick(p, pp);
+        if (p.shot > 0) p.shot--;
+        if (p.shot === 0) p.charge = 0;
+      }
       const ix = (p.input & IN.RIGHT ? 1 : 0) - (p.input & IN.LEFT ? 1 : 0);
       const iy = (p.input & IN.DOWN ? 1 : 0) - (p.input & IN.UP ? 1 : 0);
-      integrate(d, ix, iy, kick ? pp.kickingAcceleration : pp.acceleration, kick ? pp.kickingDamping : pp.damping);
+      const accel = (kick ? pp.kickingAcceleration : pp.acceleration) * (p.input & IN.SPRINT ? pp.sprintFactor : 1);
+      integrate(d, ix, iy, accel, kick ? pp.kickingDamping : pp.damping);
     }
     ball.hit = 0;
     integrate(ball, 0, 0, 0, ball.damping);
@@ -286,6 +298,7 @@ export class Game {
 
   tryKick(p, pp) {
     const d = p.disc;
+    const power = kickPower(p.charge, pp);
     let done = false;
     const hit = (o) => {
       const dx = o.x - d.x;
@@ -294,7 +307,7 @@ export class Game {
       const d2 = dx * dx + dy * dy;
       if (d2 > reach * reach || d2 === 0) return;
       const l = Math.sqrt(d2);
-      const k = pp.kickStrength * o.invMass;
+      const k = power * o.invMass;
       o.vx += (dx / l) * k;
       o.vy += (dy / l) * k;
       done = true;
@@ -306,7 +319,7 @@ export class Game {
     hit(this.ball);
     for (const o of this.moving) if (o.cGroup & GROUP.ball) hit(o);
     if (done) {
-      p.armed = false; // hay que soltar y volver a apretar
+      p.shot = 0; // un disparo por pulsación
       this.emit(EV.KICK, d.x, d.y, p.id);
     }
   }

@@ -145,6 +145,26 @@ export function loadStadium(source) {
   return st;
 }
 
+/** Copia el JSON de un estadio con todas sus distancias multiplicadas por `k`.
+ *  Los tejos, la pelota, los postes y los obstáculos conservan su tamaño. */
+export function scaleStadium(raw, k) {
+  if (k === 1) return raw;
+  const n = (v) => (typeof v === 'number' ? Math.round(v * k * 100) / 100 : v);
+  const KEYS = ['x', 'y', 'dist', 'pos', 'p0', 'p1'];
+  const item = (o) => {
+    if (!o || typeof o !== 'object') return o;
+    const out = { ...o };
+    for (const key of KEYS) if (key in out) out[key] = Array.isArray(out[key]) ? out[key].map(n) : n(out[key]);
+    return out;
+  };
+  const out = { ...raw };
+  for (const key of ['width', 'height', 'spawnDistance']) if (key in out) out[key] = n(out[key]);
+  for (const key of ['vertexes', 'planes', 'goals', 'discs']) if (Array.isArray(out[key])) out[key] = out[key].map(item);
+  if (out.traits && typeof out.traits === 'object') out.traits = Object.fromEntries(Object.entries(out.traits).map(([t, v]) => [t, item(v)]));
+  if (out.bg && typeof out.bg === 'object') out.bg = { ...out.bg, circle: n(out.bg.circle) };
+  return out;
+}
+
 export function makeSegment(a, b, o) {
   const sx = b.x - a.x;
   const sy = b.y - a.y;

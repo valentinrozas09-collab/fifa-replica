@@ -105,6 +105,7 @@ export class Renderer {
       this.effects(opt.dt, players, R);
     }
     c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    if (view && !opt.attract) this.pointer(view.ball);
     if (opt.banner) this.banner(opt.banner);
   }
 
@@ -135,6 +136,23 @@ export class Renderer {
     cam.z = cam.z === 0 ? z : lerp(cam.z, z, k);
   }
 
+  /** En canchas grandes la pelota puede salir de cuadro: flecha en el borde hacia ella. */
+  pointer(b) {
+    const { c, cam, w, h } = this;
+    const x = w / 2 + (b.x - cam.x) * cam.z;
+    const y = h / 2 + (b.y - cam.y) * cam.z;
+    if (x > -8 && x < w + 8 && y > -8 && y < h + 8) return;
+    const px = Math.max(30, Math.min(w - 30, x));
+    const py = Math.max(80, Math.min(h - 30, y));
+    c.save();
+    c.translate(px, py);
+    c.fillStyle = INK; this.dot(0, 0, 19);
+    c.rotate(Math.atan2(y - py, x - px));
+    c.fillStyle = '#fffdf6';
+    c.beginPath(); c.moveTo(12, 0); c.lineTo(-7, -9); c.lineTo(-3, 0); c.lineTo(-7, 9); c.fill();
+    c.restore();
+  }
+
   dot(x, y, r) { const { c } = this; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); }
 
   /** Tejo: aro, cara y pomo central. Limón lleva gajos; Ciruela, una hendidura y una hoja. */
@@ -144,7 +162,7 @@ export class Renderer {
     if (!s) return;
     c.save();
     c.translate(p.x, p.y);
-    c.fillStyle = p.armed ? '#fff' : INK;
+    c.fillStyle = p.charge > 0 ? '#fff' : INK;
     this.dot(0, 0, R);
     c.fillStyle = s.rim;
     this.dot(0, 0, R - 2.2);
@@ -174,6 +192,15 @@ export class Renderer {
     c.textAlign = 'center';
     c.textBaseline = 'middle';
     c.fillText(p.number, 0, 0.8);
+    if (p.charge > 0) {
+      // Aro de carga: se completa y vira a coral a medida que crece la potencia.
+      c.lineWidth = 4;
+      c.lineCap = 'round';
+      c.strokeStyle = 'rgba(30,12,34,.55)';
+      c.beginPath(); c.arc(0, 0, R + 5, 0, 7); c.stroke();
+      c.strokeStyle = p.charge >= 1 ? '#ff5a4a' : '#fff';
+      c.beginPath(); c.arc(0, 0, R + 5, -1.571, -1.571 + p.charge * 6.2832); c.stroke();
+    }
     c.restore();
   }
 
