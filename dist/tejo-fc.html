@@ -157,7 +157,7 @@ fieldset{gap:8px}
       <div class="dos">
         <form id="f-crear">
           <h2>Crear una sala</h2>
-          <p class="nota">El partido pasa por el servidor: nadie ve la dirección IP de otro jugador. Si la sala está en la lista, cualquiera ve su nombre y puede entrar.</p>
+          <p class="nota">Nadie ve la dirección IP de internet de otro jugador. El partido pasa por el servidor, salvo entre equipos del mismo wifi, que se conectan entre sí sin salir a internet. Si la sala está en la lista, cualquiera ve su nombre y puede entrar.</p>
           <label>Nombre de la sala<input id="c-sala" maxlength="40"></label>
           <label class="tilde"><input type="checkbox" id="c-publica" checked> Mostrarla en la lista</label>
           <button class="principal">Crear sala</button>
@@ -1983,6 +1983,140 @@ var Sound = class {
   }
 };
 
+// src/net/local.js
+var FIELD = {
+  ufrag: /^[A-Za-z0-9+/]{4,256}$/,
+  pwd: /^[A-Za-z0-9+/]{22,256}$/,
+  huella: /^[0-9A-F]{2}(:[0-9A-F]{2}){31}$/
+};
+var HOST = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\.local$/i;
+var QUIET_MS = 1e3;
+var GATHER_MS = 2e3;
+var GIVE_UP_MS = 15e3;
+function pack(sdp) {
+  const one = (re) => sdp.match(re)?.[1];
+  const dirs = [];
+  for (const [, comp, proto, host, port, typ] of sdp.matchAll(/^a=candidate:\S+ (\d+) (\S+) \d+ (\S+) (\d+) typ (\w+)/gm)) {
+    if (comp === "1" && proto.toLowerCase() === "udp" && typ === "host" && HOST.test(host)) dirs.push([host, +port]);
+  }
+  return { ufrag: one(/^a=ice-ufrag:(\S+)/m), pwd: one(/^a=ice-pwd:(\S+)/m), huella: one(/^a=fingerprint:sha-256 (\S+)/mi)?.toUpperCase(), dirs: dirs.slice(0, 6) };
+}
+function unpack(m, setup) {
+  if (!m || typeof m !== "object") return null;
+  for (const [k, re] of Object.entries(FIELD)) if (typeof m[k] !== "string" || !re.test(m[k])) return null;
+  if (!Array.isArray(m.dirs) || !m.dirs.length || m.dirs.length > 6) return null;
+  for (const d of m.dirs) {
+    if (!Array.isArray(d) || typeof d[0] !== "string" || !HOST.test(d[0]) || !Number.isInteger(d[1]) || d[1] < 1 || d[1] > 65535) return null;
+  }
+  return [
+    "v=0",
+    "o=- 1 1 IN IP4 0.0.0.0",
+    "s=-",
+    "t=0 0",
+    "a=group:BUNDLE 0",
+    "m=application 9 UDP/DTLS/SCTP webrtc-datachannel",
+    "c=IN IP4 0.0.0.0",
+    "a=mid:0",
+    `a=ice-ufrag:${m.ufrag}`,
+    `a=ice-pwd:${m.pwd}`,
+    `a=fingerprint:sha-256 ${m.huella}`,
+    `a=setup:${setup}`,
+    "a=sctp-port:5000",
+    "a=max-message-size:65536",
+    ...m.dirs.map(([h, p], i) => `a=candidate:${i + 1} 1 udp ${2113937151 - i} ${h} ${p} typ host`),
+    "a=end-of-candidates",
+    ""
+  ].join("\r\n");
+}
+var gathered = (pc) => new Promise((ok) => {
+  const done = () => pc.iceGatheringState === "complete" && ok();
+  pc.addEventListener("icegatheringstatechange", done);
+  setTimeout(ok, GATHER_MS);
+  done();
+});
+var LocalPath = class {
+  constructor(send, onData) {
+    Object.assign(this, { send, onData, heard: -Infinity });
+  }
+  /** ¿Está abierto y del otro lado siguen llegando datos? */
+  get up() {
+    return this.dc?.readyState === "open" && performance.now() - this.heard < QUIET_MS;
+  }
+  open() {
+    this.close();
+    if (!globalThis.RTCPeerConnection) return false;
+    const pc = this.pc = new RTCPeerConnection({ iceServers: [] });
+    const dc = this.dc = pc.createDataChannel("partido", { negotiated: true, id: 0, ordered: false, maxRetransmits: 0 });
+    dc.binaryType = "arraybuffer";
+    dc.onopen = () => {
+      if (dc === this.dc) this.heard = performance.now();
+    };
+    dc.onmessage = ({ data }) => {
+      if (dc !== this.dc || !(data instanceof ArrayBuffer)) return;
+      this.heard = performance.now();
+      this.onData(data);
+    };
+    setTimeout(() => {
+      if (pc === this.pc && dc.readyState !== "open") this.close();
+    }, GIVE_UP_MS);
+    return true;
+  }
+  /** El invitado propone. */
+  async start() {
+    try {
+      if (!this.open()) return;
+      const { pc } = this;
+      await pc.setLocalDescription(await pc.createOffer());
+      await gathered(pc);
+      if (pc !== this.pc) return;
+      const m = pack(pc.localDescription.sdp);
+      m.dirs.length ? this.send({ t: "atajo", ...m }) : this.close();
+    } catch {
+      this.close();
+    }
+  }
+  /** Llega la propuesta (anfitrión) o la respuesta (invitado). */
+  async receive(m, isHost) {
+    try {
+      const sdp = unpack(m, isHost ? "actpass" : "passive");
+      if (!sdp) return;
+      if (!isHost) return void (this.pc?.signalingState === "have-local-offer" && await this.pc.setRemoteDescription({ type: "answer", sdp }));
+      if (!this.open()) return;
+      const { pc } = this;
+      await pc.setRemoteDescription({ type: "offer", sdp });
+      const answer = await pc.createAnswer();
+      await pc.setLocalDescription({ type: "answer", sdp: answer.sdp.replace(/a=setup:\w+/, "a=setup:passive") });
+      await gathered(pc);
+      if (pc !== this.pc) return;
+      const mine = pack(pc.localDescription.sdp);
+      mine.dirs.length ? this.send({ t: "atajo", ...mine }) : this.close();
+    } catch {
+      this.close();
+    }
+  }
+  /** Devuelve false si hay que usar el servidor. */
+  sendFast(buf) {
+    if (!this.up) {
+      if (this.dc?.readyState === "open" && this.dc.bufferedAmount < 4096) try {
+        this.dc.send(buf);
+      } catch {
+      }
+      return false;
+    }
+    try {
+      if (this.dc.bufferedAmount < 16384) this.dc.send(buf);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  close() {
+    this.pc?.close();
+    this.pc = this.dc = null;
+    this.heard = -Infinity;
+  }
+};
+
 // src/net/relay.js
 var MAX_BUFFER = 16384;
 var WAKE_MS = 75e3;
@@ -2055,16 +2189,25 @@ var Conn = class {
     this.ws?.close();
   }
 };
-var newLink = (o) => ({ onFast() {
-}, onCtl() {
-}, onClose() {
-}, ...o });
+function newLink({ slow, ...o }) {
+  const link = { onFast() {
+  }, onCtl() {
+  }, onClose() {
+  }, ...o };
+  const local = link.local = new LocalPath((m) => link.sendCtl(m), (b) => link.onFast(b));
+  link.sendFast = (buf) => {
+    if (!local.sendFast(buf)) slow(buf);
+  };
+  link.takeCtl = (dato, isHost) => dato?.t === "atajo" ? local.receive(dato, isHost) : link.onCtl(dato);
+  return link;
+}
 async function hostRoom(conn, describe, { onLink, onState }) {
   const clave = randomKey();
   const links = /* @__PURE__ */ new Map();
   const drop = (id) => {
     const l = links.get(id);
     links.delete(id);
+    l?.local.close();
     l?.onClose();
   };
   let code;
@@ -2075,7 +2218,7 @@ async function hostRoom(conn, describe, { onLink, onState }) {
   };
   conn.on("entra", ({ id }) => {
     const link = newLink({
-      sendFast(buf) {
+      slow(buf) {
         const out = new Uint8Array(4 + buf.byteLength);
         new DataView(out.buffer).setUint32(0, id);
         out.set(new Uint8Array(buf), 4);
@@ -2083,6 +2226,7 @@ async function hostRoom(conn, describe, { onLink, onState }) {
       },
       sendCtl: (dato) => conn.send({ t: "ctl", para: id, dato }),
       close: () => {
+        link.local.close();
         links.delete(id);
         conn.send({ t: "echar", id });
       }
@@ -2091,7 +2235,7 @@ async function hostRoom(conn, describe, { onLink, onState }) {
     onLink(link);
   });
   conn.on("sale", ({ id }) => drop(id));
-  conn.on("ctl", ({ de, dato }) => links.get(de)?.onCtl(dato));
+  conn.on("ctl", ({ de, dato }) => links.get(de)?.takeCtl(dato, true));
   conn.on("binario", (b) => {
     if (b.byteLength > 4) links.get(new DataView(b).getUint32(0))?.onFast(b.slice(4));
   });
@@ -2122,19 +2266,24 @@ async function joinRoom(conn, code) {
   const link = newLink({
     onBack() {
     },
-    sendFast: (b) => conn.sendBin(b),
+    slow: (b) => conn.sendBin(b),
     sendCtl: (dato) => conn.send({ t: "ctl", dato }),
-    close: () => conn.close()
+    close: () => {
+      link.local.close();
+      conn.close();
+    }
   });
   const end = () => {
     const f = link.onClose;
+    link.local.close();
     conn.close();
     f();
   };
   conn.on("binario", (b) => link.onFast(b));
-  conn.on("ctl", ({ dato }) => link.onCtl(dato));
+  conn.on("ctl", ({ dato }) => link.takeCtl(dato, false));
   conn.on("cerrada", end);
   await conn.ask({ t: "entrar", sala: code }, "dentro");
+  link.local.start();
   let since = 0;
   conn.on("cierre", () => {
     since ||= Date.now();
@@ -2146,6 +2295,7 @@ async function joinRoom(conn, code) {
         await conn.ask({ t: "entrar", sala: code }, "dentro");
         since = 0;
         link.onBack();
+        link.local.start();
       } catch {
         if (conn.open) conn.ws.close();
       }
@@ -2514,6 +2664,10 @@ var HostRoom = class {
 var INTERP_MIN = 5;
 var INTERP_MAX = 15;
 var STALE_MS = 1500;
+var FREEZE_MS = 600;
+var HOLD_TICKS = 12;
+var SNAP_DIST = 200;
+var DECAY = 0.9;
 var lerp2 = (a, b, t) => a + (b - a) * t;
 var ClientRoom = class {
   constructor({ link, name, now = () => performance.now(), onChange = () => {
@@ -2530,7 +2684,6 @@ var ClientRoom = class {
     this.jitter = 0;
     this.interp = INTERP_MIN;
     this.heard = 0;
-    this.err = { x: 0, y: 0 };
     this.ping = 0;
     this.events = [];
     this.names = /* @__PURE__ */ new Map();
@@ -2611,14 +2764,18 @@ var ClientRoom = class {
     this.interp = lerp2(this.interp, Math.max(INTERP_MIN, Math.min(INTERP_MAX, 4 + this.jitter / TICK_MS)), 0.1);
     this.snaps.push(s);
     if (this.snaps.length > 40) this.snaps.shift();
-    this.events.push(...s.events);
+    const mine = !!this.me?.disc;
+    for (const e of s.events) if (!mine || !this.isPredicted(e)) this.events.push(e);
     this.reconcile(s, last2);
+  }
+  isPredicted(e) {
+    return e.type === EV.BOUNCE || e.type === EV.POST || e.type === EV.KICK && e.who === this.id;
   }
   /** Vuelve al estado confirmado y re-simula lo que el anfitrión todavía no procesó. */
   reconcile(s, prev) {
     const g = this.game;
     const me = this.me;
-    const old = me?.disc ? { x: me.disc.x, y: me.disc.y } : null;
+    const old = me?.disc ? this.discs().map((d) => [d, d.x, d.y]) : [];
     const phaseChanged = !prev || prev.phase !== s.phase || prev.paused !== s.paused || prev.kickTeam !== s.kickTeam;
     Object.assign(g, {
       tick: s.tick,
@@ -2635,10 +2792,13 @@ var ClientRoom = class {
       lastGoal: s.goal && { ...s.goal, name: this.names.get(s.goal.by) ?? "" }
     });
     const put = (d, v) => {
-      d.x = d.px = v.x;
-      d.y = d.py = v.y;
+      d.x = v.x;
+      d.y = v.y;
       d.vx = v.vx;
       d.vy = v.vy;
+      const k = s.paused || s.phase === PHASE.KICKOFF_RESET ? 0 : 1;
+      d.px = v.x - v.vx * k;
+      d.py = v.y - v.vy * k;
     };
     const [ball, ...rest] = s.discs;
     put(g.ball, ball);
@@ -2657,18 +2817,29 @@ var ClientRoom = class {
     if (phaseChanged) g.refreshMasks();
     this.pending = this.pending.filter((i) => i.seq > s.ack);
     if (!me?.disc) return;
-    for (const i of this.pending) this.simulate(i.input);
-    if (old) {
-      const ex = old.x - me.disc.x, ey = old.y - me.disc.y;
+    this.pending.forEach((i, n) => this.simulate(i.input, n));
+    g.events.length = 0;
+    const cut = !prev || s.phase === PHASE.KICKOFF_RESET;
+    for (const [d, x, y] of old) {
+      const ex = x - d.x, ey = y - d.y;
       const jump = Math.hypot(ex, ey);
-      if (jump > 0.5) this.corrections++;
-      this.err = jump > 60 ? { x: 0, y: 0 } : { x: this.err.x + ex, y: this.err.y + ey };
+      if (d === me.disc && jump > 0.5) this.corrections++;
+      if (cut || jump > SNAP_DIST) d.ex = d.ey = 0;
+      else {
+        d.ex = (d.ex || 0) + ex;
+        d.ey = (d.ey || 0) + ey;
+      }
     }
   }
-  simulate(input2) {
+  discs() {
+    const g = this.game;
+    return [g.ball, ...g.moving, ...g.players.filter((p) => p.disc).map((p) => p.disc)];
+  }
+  /** Un tick de la réplica, `ahead` ticks después del último estado confirmado. */
+  simulate(input2, ahead) {
+    for (const p of this.game.players) if (p.id !== this.id && ahead >= HOLD_TICKS) p.input &= IN.KICK;
     this.me.input = input2;
     this.game.stepPhysics();
-    this.game.events.length = 0;
   }
   tick(input2) {
     if (!this.game || this.closed) return;
@@ -2677,14 +2848,31 @@ var ClientRoom = class {
     if (this.pending.length > 120) this.pending.shift();
     this.link.sendFast(encodeInputs(this.seq, this.pending.map((i) => i.input)));
     if (this.seq % 60 === 1) this.link.sendFast(encodePing(MSG.PING, this.now()));
-    if (this.me?.disc && this.snaps.length) this.simulate(input2);
-    this.err.x *= 0.85;
-    this.err.y *= 0.85;
+    if (!this.me?.disc || !this.snaps.length) return;
+    if (this.now() - this.heard < FREEZE_MS) this.simulate(input2, this.pending.length - 1);
+    for (const e of this.game.events.splice(0)) if (this.isPredicted(e)) this.events.push(e);
+    for (const d of this.discs()) {
+      d.ex = (d.ex || 0) * DECAY;
+      d.ey = (d.ey || 0) * DECAY;
+    }
   }
-  /** Posiciones a dibujar: lo propio en el presente, lo remoto en el pasado cercano. */
+  /** Posiciones a dibujar. */
   view(alpha = 1) {
+    if (!this.game || !this.snaps.length) return null;
+    return this.me?.disc ? this.present(alpha) : this.past();
+  }
+  present(alpha) {
     const g = this.game;
-    if (!g || !this.snaps.length) return null;
+    const k = g.paused || g.phase === PHASE.KICKOFF_RESET || !g.running || this.now() - this.heard >= FREEZE_MS ? 1 : alpha;
+    const at = (d) => ({ x: lerp2(d.px, d.x, k) + (d.ex || 0), y: lerp2(d.py, d.y, k) + (d.ey || 0) });
+    return {
+      ball: at(g.ball),
+      discs: g.moving.map(at),
+      players: g.players.filter((p) => p.disc).map((p) => ({ ...at(p.disc), id: p.id, team: p.team, charge: p.charge / CHARGE_TICKS, name: p.name, number: p.number }))
+    };
+  }
+  past() {
+    const g = this.game;
     const at = (this.now() - this.offset) / TICK_MS - this.interp;
     let b = this.snaps.findIndex((s) => s.tick >= at);
     if (b < 0) b = this.snaps.length - 1;
@@ -2692,29 +2880,12 @@ var ClientRoom = class {
     const A = this.snaps[Math.max(0, b - 1)];
     const k = B.tick === A.tick ? 1 : Math.max(0, Math.min(1, (at - A.tick) / (B.tick - A.tick)));
     const mix = (p, q) => !p || Math.hypot(q.x - p.x, q.y - p.y) > 60 ? { x: q.x, y: q.y } : { x: lerp2(p.x, q.x, k), y: lerp2(p.y, q.y, k) };
-    const now = (d) => ({ x: lerp2(d.px, d.x, alpha), y: lerp2(d.py, d.y, alpha) });
-    const mine = this.me?.disc && now(this.me.disc);
-    if (mine) {
-      mine.x += this.err.x;
-      mine.y += this.err.y;
-    }
-    const ball = mix(A.discs[0], B.discs[0]);
-    if (mine && g.phase !== PHASE.KICKOFF_RESET) {
-      const d = Math.hypot(ball.x - mine.x, ball.y - mine.y);
-      const w = Math.max(0, Math.min(1, (130 - d) / 70));
-      const p = now(g.ball);
-      ball.x = lerp2(ball.x, p.x, w);
-      ball.y = lerp2(ball.y, p.y, w);
-    }
     const players = [];
     for (const q of B.players) {
       const p = g.getPlayer(q.id);
-      if (!p) continue;
-      const isMe = q.id === this.id && mine;
-      const pos = isMe ? mine : mix(A.players.find((x) => x.id === q.id), q);
-      players.push({ ...pos, id: q.id, team: q.team, charge: (isMe ? p.charge : q.charge) / CHARGE_TICKS, name: p.name, number: p.number });
+      if (p) players.push({ ...mix(A.players.find((x) => x.id === q.id), q), id: q.id, team: q.team, charge: q.charge / CHARGE_TICKS, name: p.name, number: p.number });
     }
-    return { ball, players, discs: B.discs.slice(1).map((q, i) => mix(A.discs[i + 1], q)) };
+    return { ball: mix(A.discs[0], B.discs[0]), players, discs: B.discs.slice(1).map((q, i) => mix(A.discs[i + 1], q)) };
   }
   chat(texto) {
     this.link.sendCtl({ t: "chat", texto });
@@ -3428,7 +3599,7 @@ function loop(now) {
   set("gc", String(g.score[BLUE]));
   set("reloj", clockText(g));
   $("reloj").className = g.overtime ? "oro" : "";
-  set("ping", session.kind === "client" ? `${Math.round(session.room.ping)} ms` : "");
+  set("ping", session.kind === "client" ? `${Math.round(session.room.ping)} ms${session.room.link.local?.up ? " · misma red" : ""}` : "");
 }
 new ResizeObserver(() => render.resize()).observe($("campo"));
 drawStadiums();

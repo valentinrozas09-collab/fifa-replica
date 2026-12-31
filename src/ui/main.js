@@ -430,7 +430,7 @@ function loop(now) {
   set('gc', String(g.score[BLUE]));
   set('reloj', clockText(g));
   $('reloj').className = g.overtime ? 'oro' : '';
-  set('ping', session.kind === 'client' ? `${Math.round(session.room.ping)} ms` : '');
+  set('ping', session.kind === 'client' ? `${Math.round(session.room.ping)} ms${session.room.link.local?.up ? ' · misma red' : ''}` : '');
 }
 
 new ResizeObserver(() => render.resize()).observe($('campo'));

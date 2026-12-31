@@ -35,6 +35,17 @@ Delante hay que poner un proxy con HTTPS que deje pasar WebSocket y conserve el 
 | `PORT` | Puerto. 3000 por defecto |
 | `TRUST_PROXY` | `1` si hay un proxy delante (Render, nginx). Toma la IP real del jugador para limitar conexiones. No activarla si el servidor está expuesto directo |
 
+## Demora
+
+El número de arriba a la derecha, en la pantalla de quien entró a la sala, es la ida y vuelta hasta el anfitrión.
+
+- **Con "misma red":** va directo por el wifi. Lo esperable son pocos milisegundos.
+- **Sin ese texto:** pasa por el servidor. Cada dato hace el recorrido dos veces (invitado, servidor, anfitrión y vuelta), así que desde Argentina a Virginia son unos 340 a 400 ms.
+
+Si dos equipos del mismo wifi no muestran "misma red", suele ser porque uno usa datos móviles o VPN, porque la red es "de invitados" y aísla los equipos, o porque el navegador no ofrece nombres ocultos. El partido sigue por el servidor.
+
+Para jugar entre casas con menos demora, lo que más ayuda es un servidor más cercano, por ejemplo en São Paulo.
+
 ## Si alguien no logra entrar
 
 El juego usa la misma conexión segura que cualquier página web, así que funciona en casi todas las redes. Si falla, revisar que el código de sala esté bien y que la red no bloquee WebSocket.

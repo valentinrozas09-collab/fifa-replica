@@ -29,7 +29,7 @@
 
 ## Distinto a propósito
 
-- **Sin WebRTC.** La sección 6 propone conexión directa entre navegadores, que muestra a cada jugador la IP del otro. Por decisión de privacidad, el partido pasa por el servidor. Se pierde algo de respuesta y se gana que funcione en redes que bloquean conexiones directas. La interpolación se alarga sola cuando la red llega a los saltos.
+- **WebRTC solo dentro de la misma red.** La sección 6 propone conexión directa entre navegadores, que muestra a cada jugador la IP del otro. Por decisión de privacidad, entre redes distintas el partido pasa por el servidor; en la misma red se usa un atajo directo con nombres mDNS y sin STUN (`net/local.js`). Se pierde algo de respuesta y se gana que funcione en redes que bloquean conexiones directas. Para disimular la demora, quien juega ve todo en el presente: su réplica simula también la pelota y a los rivales. Quien mira ve interpolado.
 - Nombre, canchas, dibujo de tejos y pelota, y sonidos son propios. Los equipos son Red y Blue, en tonos propios y no los de la paleta sugerida en la sección 8.
 - **Correr.** Un sexto bit de entrada multiplica la aceleración por 1,5: la velocidad máxima pasa de 2,4 a 3,6 px/tick. Sigue entrando en un byte.
 - **Patada cargada.** El documento patea al apretar, con impulso fijo de 5. Acá se carga al mantener y sale al soltar, de 5 a 11 en un segundo. Tras soltar quedan 8 ticks de margen por si la pelota está llegando. Mientras se carga rige la aceleración reducida del documento (0,07).

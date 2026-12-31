@@ -1,6 +1,8 @@
-// Conexión a través del servidor de salas. Los navegadores nunca se conectan entre sí,
-// así que ningún jugador puede conocer la dirección IP de otro.
+// Conexión a través del servidor de salas, para que ningún jugador vea la IP de internet de otro.
+// Entre equipos de la misma red, los datos del partido toman además un atajo local (local.js).
 //
+import { LocalPath } from './local.js';
+
 // Texto (JSON): sala y control. Binario: entradas y estado del partido.
 // El anfitrión antepone 4 bytes con el número de invitado; el invitado no antepone nada.
 const MAX_BUFFER = 16384; // con la salida atascada conviene saltear un estado, no llegar tarde con todos
@@ -46,13 +48,20 @@ export class Conn {
   close() { this.closed = true; this.handlers = {}; this.ws?.close(); }
 }
 
-const newLink = (o) => ({ onFast() {}, onCtl() {}, onClose() {}, ...o });
+/** Enlace con la otra parte: `slow` manda por el servidor y el atajo local lo reemplaza si está activo. */
+function newLink({ slow, ...o }) {
+  const link = { onFast() {}, onCtl() {}, onClose() {}, ...o };
+  const local = (link.local = new LocalPath((m) => link.sendCtl(m), (b) => link.onFast(b)));
+  link.sendFast = (buf) => { if (!local.sendFast(buf)) slow(buf); };
+  link.takeCtl = (dato, isHost) => (dato?.t === 'atajo' ? local.receive(dato, isHost) : link.onCtl(dato));
+  return link;
+}
 
 /** Lado anfitrión: publica la sala, la mantiene viva y entrega un enlace por invitado. */
 export async function hostRoom(conn, describe, { onLink, onState }) {
   const clave = randomKey(); // demuestra que la sala es nuestra al reconectar
   const links = new Map();
-  const drop = (id) => { const l = links.get(id); links.delete(id); l?.onClose(); };
+  const drop = (id) => { const l = links.get(id); links.delete(id); l?.local.close(); l?.onClose(); };
   let code;
   const announce = async () => {
     const r = await conn.ask({ t: 'crear', sala: code, clave, ...describe() }, 'creada');
@@ -62,20 +71,20 @@ export async function hostRoom(conn, describe, { onLink, onState }) {
   };
   conn.on('entra', ({ id }) => {
     const link = newLink({
-      sendFast(buf) {
+      slow(buf) {
         const out = new Uint8Array(4 + buf.byteLength);
         new DataView(out.buffer).setUint32(0, id);
         out.set(new Uint8Array(buf), 4);
         conn.sendBin(out);
       },
       sendCtl: (dato) => conn.send({ t: 'ctl', para: id, dato }),
-      close: () => { links.delete(id); conn.send({ t: 'echar', id }); },
+      close: () => { link.local.close(); links.delete(id); conn.send({ t: 'echar', id }); },
     });
     links.set(id, link);
     onLink(link);
   });
   conn.on('sale', ({ id }) => drop(id));
-  conn.on('ctl', ({ de, dato }) => links.get(de)?.onCtl(dato));
+  conn.on('ctl', ({ de, dato }) => links.get(de)?.takeCtl(dato, true));
   conn.on('binario', (b) => { if (b.byteLength > 4) links.get(new DataView(b).getUint32(0))?.onFast(b.slice(4)); });
   await announce();
 
@@ -105,15 +114,16 @@ export async function hostRoom(conn, describe, { onLink, onState }) {
 export async function joinRoom(conn, code) {
   const link = newLink({
     onBack() {},
-    sendFast: (b) => conn.sendBin(b),
+    slow: (b) => conn.sendBin(b),
     sendCtl: (dato) => conn.send({ t: 'ctl', dato }),
-    close: () => conn.close(),
+    close: () => { link.local.close(); conn.close(); },
   });
-  const end = () => { const f = link.onClose; conn.close(); f(); };
+  const end = () => { const f = link.onClose; link.local.close(); conn.close(); f(); };
   conn.on('binario', (b) => link.onFast(b));
-  conn.on('ctl', ({ dato }) => link.onCtl(dato));
+  conn.on('ctl', ({ dato }) => link.takeCtl(dato, false));
   conn.on('cerrada', end);
   await conn.ask({ t: 'entrar', sala: code }, 'dentro');
+  link.local.start();
   let since = 0;
   conn.on('cierre', () => {
     since ||= Date.now();
@@ -125,6 +135,7 @@ export async function joinRoom(conn, code) {
         await conn.ask({ t: 'entrar', sala: code }, 'dentro');
         since = 0;
         link.onBack();
+        link.local.start();
       } catch { if (conn.open) conn.ws.close(); }
     }, 1500);
   });

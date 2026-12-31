@@ -17,7 +17,8 @@ const LIMIT = {
   rooms: 500, guests: 30, perIp: 40, sockets: 2000,
   guestPerSecond: 200, hostPerSecond: 4000,
   guestBytes: 2048, hostBytes: 300 * 1024, // el anfitrión manda la cancha completa
-  buffer: 32 * 1024, graceMs: 30000,
+  buffer: 4096, // con la salida atascada, un estado viejo solo suma demora
+  graceMs: 30000,
 };
 const HEADERS = {
   'cache-control': 'no-cache',

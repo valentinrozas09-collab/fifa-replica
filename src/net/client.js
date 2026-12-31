@@ -1,13 +1,20 @@
-// Cliente: predicción local, reconciliación e interpolación (sección 6.1).
+// Cliente: predicción, reconciliación e interpolación (sección 6.1).
+// Quien juega ve todo el partido en el presente: su réplica simula la pelota y a los demás
+// hasta el instante en que el anfitrión va a recibir sus teclas. Las diferencias con el estado
+// real se disuelven en unos cuadros. Quien mira no tiene teclas que adelantar: ve interpolado.
 import { Game } from '../core/game.js';
 import { loadStadium } from '../core/stadium.js';
-import { TICK_MS, PHASE, CHARGE_TICKS } from '../core/constants.js';
+import { TICK_MS, PHASE, CHARGE_TICKS, EV, IN } from '../core/constants.js';
 import { MSG, encodeInputs, decodeState, encodePing } from './protocol.js';
 
 // Cuánto en el pasado se ve lo remoto: ~83 ms, y más si la red llega a los saltos.
 const INTERP_MIN = 5;
 const INTERP_MAX = 15;
 const STALE_MS = 1500;
+const FREEZE_MS = 600; // sin noticias, seguir adivinando solo empeora la vuelta
+const HOLD_TICKS = 12; // cuánto se supone que un rival mantiene sus últimas teclas
+const SNAP_DIST = 200; // más que esto no es una corrección, es un salto
+const DECAY = 0.9;
 const lerp = (a, b, t) => a + (b - a) * t;
 
 export class ClientRoom {
@@ -22,7 +29,6 @@ export class ClientRoom {
     this.jitter = 0;
     this.interp = INTERP_MIN;
     this.heard = 0;
-    this.err = { x: 0, y: 0 };
     this.ping = 0;
     this.events = [];
     this.names = new Map();
@@ -103,22 +109,30 @@ export class ClientRoom {
     this.interp = lerp(this.interp, Math.max(INTERP_MIN, Math.min(INTERP_MAX, 4 + this.jitter / TICK_MS)), 0.1);
     this.snaps.push(s);
     if (this.snaps.length > 40) this.snaps.shift();
-    this.events.push(...s.events);
+    // Lo que ya sonó en la réplica no se repite cuando lo confirma el anfitrión.
+    const mine = !!this.me?.disc;
+    for (const e of s.events) if (!mine || !this.isPredicted(e)) this.events.push(e);
     this.reconcile(s, last);
   }
+
+  isPredicted(e) { return e.type === EV.BOUNCE || e.type === EV.POST || (e.type === EV.KICK && e.who === this.id); }
 
   /** Vuelve al estado confirmado y re-simula lo que el anfitrión todavía no procesó. */
   reconcile(s, prev) {
     const g = this.game;
     const me = this.me;
-    const old = me?.disc ? { x: me.disc.x, y: me.disc.y } : null;
+    const old = me?.disc ? this.discs().map((d) => [d, d.x, d.y]) : [];
     const phaseChanged = !prev || prev.phase !== s.phase || prev.paused !== s.paused || prev.kickTeam !== s.kickTeam;
     Object.assign(g, {
       tick: s.tick, phase: s.phase, phaseTicks: s.phaseTicks, clock: s.clock, score: s.score, paused: s.paused,
       overtime: s.overtime, kickTeam: s.kickTeam, winner: s.winner, scoreLimit: s.scoreLimit, timeLimit: s.timeLimit,
       lastGoal: s.goal && { ...s.goal, name: this.names.get(s.goal.by) ?? '' },
     });
-    const put = (d, v) => { d.x = d.px = v.x; d.y = d.py = v.y; d.vx = v.vx; d.vy = v.vy; };
+    const put = (d, v) => { 
+      d.x = v.x; d.y = v.y; d.vx = v.vx; d.vy = v.vy;
+      const k = s.paused || s.phase === PHASE.KICKOFF_RESET ? 0 : 1;
+      d.px = v.x - v.vx * k; d.py = v.y - v.vy * k;
+    };
     const [ball, ...rest] = s.discs;
     put(g.ball, ball);
     rest.forEach((v, i) => g.moving[i] && put(g.moving[i], v));
@@ -133,20 +147,28 @@ export class ClientRoom {
     if (phaseChanged) g.refreshMasks();
     this.pending = this.pending.filter((i) => i.seq > s.ack);
     if (!me?.disc) return;
-    for (const i of this.pending) this.simulate(i.input);
-    if (old) {
-      const ex = old.x - me.disc.x, ey = old.y - me.disc.y;
+    this.pending.forEach((i, n) => this.simulate(i.input, n));
+    g.events.length = 0;
+    const cut = !prev || s.phase === PHASE.KICKOFF_RESET;
+    for (const [d, x, y] of old) {
+      const ex = x - d.x, ey = y - d.y;
       const jump = Math.hypot(ex, ey);
-      if (jump > 0.5) this.corrections++;
-      // Corrección chica: se disuelve en pocos cuadros. Grande (saque): salto directo.
-      this.err = jump > 60 ? { x: 0, y: 0 } : { x: this.err.x + ex, y: this.err.y + ey };
+      if (d === me.disc && jump > 0.5) this.corrections++;
+      if (cut || jump > SNAP_DIST) d.ex = d.ey = 0;
+      else { d.ex = (d.ex || 0) + ex; d.ey = (d.ey || 0) + ey; }
     }
   }
 
-  simulate(input) {
+  discs() {
+    const g = this.game;
+    return [g.ball, ...g.moving, ...g.players.filter((p) => p.disc).map((p) => p.disc)];
+  }
+
+  /** Un tick de la réplica, `ahead` ticks después del último estado confirmado. */
+  simulate(input, ahead) {
+    for (const p of this.game.players) if (p.id !== this.id && ahead >= HOLD_TICKS) p.input &= IN.KICK; // soltar la patada la dispararía
     this.me.input = input;
     this.game.stepPhysics();
-    this.game.events.length = 0; // los sonidos llegan del anfitrión
   }
 
   tick(input) {
@@ -156,15 +178,31 @@ export class ClientRoom {
     if (this.pending.length > 120) this.pending.shift();
     this.link.sendFast(encodeInputs(this.seq, this.pending.map((i) => i.input)));
     if (this.seq % 60 === 1) this.link.sendFast(encodePing(MSG.PING, this.now()));
-    if (this.me?.disc && this.snaps.length) this.simulate(input);
-    this.err.x *= 0.85;
-    this.err.y *= 0.85;
+    if (!this.me?.disc || !this.snaps.length) return;
+    if (this.now() - this.heard < FREEZE_MS) this.simulate(input, this.pending.length - 1);
+    for (const e of this.game.events.splice(0)) if (this.isPredicted(e)) this.events.push(e);
+    for (const d of this.discs()) { d.ex = (d.ex || 0) * DECAY; d.ey = (d.ey || 0) * DECAY; }
   }
 
-  /** Posiciones a dibujar: lo propio en el presente, lo remoto en el pasado cercano. */
+  /** Posiciones a dibujar. */
   view(alpha = 1) {
+    if (!this.game || !this.snaps.length) return null;
+    return this.me?.disc ? this.present(alpha) : this.past();
+  }
+
+  present(alpha) {
     const g = this.game;
-    if (!g || !this.snaps.length) return null;
+    const k = g.paused || g.phase === PHASE.KICKOFF_RESET || !g.running || this.now() - this.heard >= FREEZE_MS ? 1 : alpha;
+    const at = (d) => ({ x: lerp(d.px, d.x, k) + (d.ex || 0), y: lerp(d.py, d.y, k) + (d.ey || 0) });
+    return {
+      ball: at(g.ball),
+      discs: g.moving.map(at),
+      players: g.players.filter((p) => p.disc).map((p) => ({ ...at(p.disc), id: p.id, team: p.team, charge: p.charge / CHARGE_TICKS, name: p.name, number: p.number })),
+    };
+  }
+
+  past() {
+    const g = this.game;
     const at = (this.now() - this.offset) / TICK_MS - this.interp;
     let b = this.snaps.findIndex((s) => s.tick >= at);
     if (b < 0) b = this.snaps.length - 1;
@@ -172,28 +210,12 @@ export class ClientRoom {
     const A = this.snaps[Math.max(0, b - 1)];
     const k = B.tick === A.tick ? 1 : Math.max(0, Math.min(1, (at - A.tick) / (B.tick - A.tick)));
     const mix = (p, q) => (!p || Math.hypot(q.x - p.x, q.y - p.y) > 60 ? { x: q.x, y: q.y } : { x: lerp(p.x, q.x, k), y: lerp(p.y, q.y, k) });
-
-    const now = (d) => ({ x: lerp(d.px, d.x, alpha), y: lerp(d.py, d.y, alpha) });
-    const mine = this.me?.disc && now(this.me.disc);
-    if (mine) { mine.x += this.err.x; mine.y += this.err.y; }
-    const ball = mix(A.discs[0], B.discs[0]);
-    if (mine && g.phase !== PHASE.KICKOFF_RESET) {
-      // Cerca del jugador propio manda la pelota predicha: si no, se verían superpuestos.
-      const d = Math.hypot(ball.x - mine.x, ball.y - mine.y);
-      const w = Math.max(0, Math.min(1, (130 - d) / 70));
-      const p = now(g.ball);
-      ball.x = lerp(ball.x, p.x, w);
-      ball.y = lerp(ball.y, p.y, w);
-    }
     const players = [];
     for (const q of B.players) {
       const p = g.getPlayer(q.id);
-      if (!p) continue;
-      const isMe = q.id === this.id && mine;
-      const pos = isMe ? mine : mix(A.players.find((x) => x.id === q.id), q);
-      players.push({ ...pos, id: q.id, team: q.team, charge: (isMe ? p.charge : q.charge) / CHARGE_TICKS, name: p.name, number: p.number });
+      if (p) players.push({ ...mix(A.players.find((x) => x.id === q.id), q), id: q.id, team: q.team, charge: q.charge / CHARGE_TICKS, name: p.name, number: p.number });
     }
-    return { ball, players, discs: B.discs.slice(1).map((q, i) => mix(A.discs[i + 1], q)) };
+    return { ball: mix(A.discs[0], B.discs[0]), players, discs: B.discs.slice(1).map((q, i) => mix(A.discs[i + 1], q)) };
   }
 
   chat(texto) { this.link.sendCtl({ t: 'chat', texto }); }

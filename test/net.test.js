@@ -4,11 +4,12 @@ import WebSocket from 'ws';
 import { HostRoom } from '../src/net/host.js';
 import { ClientRoom } from '../src/net/client.js';
 import { encodeInputs, decodeInputs, encodeState, decodeState } from '../src/net/protocol.js';
+import { pack, unpack } from '../src/net/local.js';
 import { stadiumById } from '../src/core/stadiums.js';
 import { makeRng } from '../src/ai/bots.js';
-import { IN, PHASE, TICK_MS } from '../src/core/constants.js';
+import { IN, PHASE, TICK_MS, EV } from '../src/core/constants.js';
 import { createServer } from '../server/index.js';
-import { playing } from './helpers.js';
+import { playing, place } from './helpers.js';
 
 /** Par de enlaces en memoria con reloj virtual, latencia, variación y pérdida. */
 function world({ lat = 0, jitter = 0, loss = 0 }) {
@@ -113,6 +114,56 @@ test('red mala (120 ms, ±40 ms, 10 % de pérdida): el estado converge', () => {
   assert.deepEqual(client.game.score, host.game.score);
   const v = client.view();
   assert.ok(Math.hypot(v.ball.x - host.game.ball.x, v.ball.y - host.game.ball.y) < 5);
+});
+
+test('demora de 350 ms: la patada del visitante avanza sin volver atrás y suena una sola vez', () => {
+  const { host, client, step } = online({ lat: 175 });
+  step(100);
+  host.game.setPhase(PHASE.PLAYING);
+  place(host.game.getPlayer(1).disc, -300, 150);
+  place(host.game.getPlayer(client.id).disc, 0, 0);
+  place(host.game.ball, 28, 0);
+  step(60);
+  client.events.length = 0;
+  let last = client.view().ball.x;
+  const kicks = [];
+  for (let i = 0; i < 90; i++) {
+    step(1, 0, i < 3 ? IN.KICK : 0);
+    const { x } = client.view().ball;
+    assert.ok(x >= last - 0.01, `tick ${i}: la pelota retrocedió de ${last} a ${x}`);
+    last = x;
+    kicks.push(...client.events.splice(0).filter((e) => e.type === EV.KICK).map(() => i));
+  }
+  assert.ok(last > 150);
+  assert.equal(kicks.length, 1);
+  assert.ok(kicks[0] < 6, 'suena al patear, no cuando lo confirma el anfitrión');
+});
+
+test('sin noticias del anfitrión, la réplica se detiene en vez de inventar', () => {
+  const { client, step, w } = online({ lat: 20 });
+  step(100);
+  client.game.ball.vx = 3;
+  for (let i = 0; i < 60; i++) { w.t += TICK_MS; client.tick(IN.RIGHT); }
+  const a = client.view().ball.x;
+  for (let i = 0; i < 60; i++) { w.t += TICK_MS; client.tick(IN.RIGHT); }
+  assert.ok(Math.abs(client.view().ball.x - a) < 0.5);
+});
+
+test('atajo local: solo salen y entran direcciones ocultas', () => {
+  const id = '985a979e-a4a0-4791-95c3-e8c4000272aa.local';
+  const cand = (host, typ = 'host', rest = '') => `a=candidate:1 1 udp 2113937151 ${host} 5000 typ ${typ}${rest}`;
+  const huella = Array(32).fill('AB').join(':');
+  const sdp = ['v=0', 'c=IN IP4 203.0.113.7', 'a=ice-ufrag:abcd', `a=ice-pwd:${'p'.repeat(24)}`, `a=fingerprint:sha-256 ${huella}`,
+    cand('192.168.0.5'), cand('203.0.113.7', 'srflx', ' raddr 192.168.0.5 rport 5000'), cand('2001:db8::1'), cand(id, 'srflx'), cand(id)].join('\r\n');
+  const m = pack(sdp);
+  assert.deepEqual(m.dirs, [[id, 5000]]);
+  assert.doesNotMatch(JSON.stringify(m), /\d+\.\d+\.\d+\.\d+|2001/);
+  const back = unpack(m, 'passive');
+  assert.deepEqual(back.match(/a=candidate.*/g), [`a=candidate:1 1 udp 2113937151 ${id} 5000 typ host`]);
+  for (const bad of [
+    null, {}, { ...m, dirs: [] }, { ...m, dirs: [['203.0.113.7', 5000]] }, { ...m, dirs: [['espia.example', 5000]] },
+    { ...m, dirs: [[id, 0]] }, { ...m, dirs: [[`${id}\r\n${cand('203.0.113.7')}`, 5000]] }, { ...m, ufrag: 'abcd\r\n' + cand('203.0.113.7') }, { ...m, huella: 'x' },
+  ]) assert.equal(unpack(bad, 'passive'), null);
 });
 
 test('un cliente tramposo no puede acelerar mandando entradas de más', () => {

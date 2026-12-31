@@ -14,14 +14,26 @@ const url = `http://localhost:${srv.address().port}/`;
 const browser = await chromium.launch();
 const errors = [];
 const open = async (target, opts = {}, offlineOk = false) => {
-  const ctx = await browser.newContext({ viewport: { width: 1280, height: 760 }, ...opts });
+  const { lag, ...ctxOpts } = opts;
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 760 }, ...ctxOpts });
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => m.type() === 'error' && !(offlineOk && /WebSocket/.test(m.text())) && errors.push(m.text()));
-  // Privacidad: nadie crea conexiones directas ni recibe una IP.
-  await page.addInitScript(() => { globalThis.RTCPeerConnection = class { constructor() { throw new Error('se intentó una conexión directa'); } }; });
+  // Privacidad: sin servidores que revelen la IP pública, y ninguna IP entra ni sale por los mensajes.
+  await page.addInitScript((lag) => {
+    const Real = globalThis.RTCPeerConnection;
+    globalThis.RTCPeerConnection = class extends Real {
+      constructor(c) { super(c); if (c?.iceServers?.length !== 0) console.error('conexión con servidores de terceros'); }
+    };
+    if (lag) { // imita la distancia al servidor, sin alterar el orden
+      const { send } = WebSocket.prototype;
+      WebSocket.prototype.send = function (d) { setTimeout(() => this.readyState === 1 && send.call(this, d), lag); };
+    }
+  }, lag ?? 0);
   page.on('request', (r) => { if (!r.url().startsWith(new URL(target).origin) && !/^(data|blob|file):/.test(r.url())) errors.push('pedido a otro sitio: ' + r.url()); });
-  page.on('websocket', (ws) => ws.on('framereceived', ({ payload }) => { if (/(\d{1,3}\.){3}\d{1,3}/.test(String(payload))) errors.push('IP recibida: ' + payload); }));
+  page.on('websocket', (ws) => ['framereceived', 'framesent'].forEach((ev) => ws.on(ev, ({ payload }) => {
+    if (typeof payload === 'string' && /(\d{1,3}\.){3}\d{1,3}/.test(payload)) errors.push(`IP en ${ev}: ${payload}`);
+  })));
   await page.goto(target);
   await page.waitForFunction(() => globalThis.tejo?.session);
   return page;
@@ -84,7 +96,7 @@ const checks = {
     assert.deepEqual(await p.evaluate(() => tejo.session.game.score), [0, 0, 0]);
   },
 
-  async 'en línea: sala, invitación, chat, partido y salida del anfitrión sin conexión directa'() {
+  async 'en línea: sala, invitación, chat, partido y salida del anfitrión'() {
     const h = await open(url);
     await h.click('#t-red');
     await h.fill('#c-nombre', 'Ana');
@@ -132,6 +144,35 @@ const checks = {
     assert.match(await c.textContent('#e-red'), /cerró la sala/);
   },
 
+  async 'misma red: con el servidor a 340 ms el partido va directo, y si el atajo cae sigue por el servidor'() {
+    const h = await open(url, { lag: 170 });
+    await h.click('#t-red');
+    await h.uncheck('#c-publica');
+    await h.click('#f-crear .principal');
+    await h.waitForSelector('#sala:not([hidden])');
+    const code = (await h.textContent('#s-info')).match(/Código (\w{6})/)[1];
+    const c = await open(`${url}#sala=${code}`, { lag: 170 });
+    await c.click('#f-codigo button');
+    await c.waitForSelector('#s-equipos footer button', { timeout: 25000 });
+    await c.click('#s-equipos > div:nth-child(3) footer button');
+    await h.waitForFunction(() => tejo.session.game.players[1]?.team === 2);
+    await h.click('#b-empezar');
+    await phase(c, 2);
+    await c.waitForFunction(() => tejo.session.room.link.local.up && tejo.session.room.ping < 60, null, { timeout: 20000 });
+    const direct = await c.evaluate(() => Math.round(tejo.session.room.ping));
+    assert.match(await c.textContent('#ping'), /misma red/);
+    await snap(c, 'misma-red');
+    await c.evaluate(() => tejo.session.room.link.local.close());
+    await c.waitForFunction(() => tejo.session.room.ping > 250, null, { timeout: 20000 });
+    const id = await c.evaluate(() => tejo.session.meId);
+    const y = (await me(c)).y;
+    await c.keyboard.down('ArrowDown');
+    await h.waitForFunction(([n, v]) => tejo.session.game.getPlayer(n).disc.y > v + 15, [id, y]);
+    await c.keyboard.up('ArrowDown');
+    console.log(`       directo ${direct} ms, por el servidor ${await c.evaluate(() => Math.round(tejo.session.room.ping))} ms`);
+    await h.close();
+  },
+
   async 'reinicio del servidor: la sala y el invitado vuelven solos a su lugar'() {
     let own = createServer();
     await new Promise((r) => own.listen(0, r));
@@ -154,6 +195,7 @@ const checks = {
     const id = await c.evaluate(() => tejo.session.meId);
     await h.click('#b-empezar');
     await phase(c, 2);
+    await c.evaluate(() => tejo.session.room.link.local.close()); // sin atajo, todo depende del servidor
     own.stop();
     await c.waitForFunction(() => tejo.session.room.stale);
     await snap(c, 'reconectando');
