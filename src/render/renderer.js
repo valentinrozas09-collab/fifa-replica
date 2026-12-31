@@ -4,7 +4,7 @@ import { EV, TEAM_NAME } from '../core/constants.js';
 import { paintFloor, floorColor } from './floors.js';
 
 const INK = '#2b1430';
-const SKIN = [null, { rim: '#f5b800', face: '#ffd23f', core: '#fff3b8', ink: '#4a3200' }, { rim: '#6d1f8a', face: '#9a3fbd', core: '#e9b8f7', ink: '#3b0a4d' }];
+const SKIN = [null, { rim: '#a80f22', face: '#e8202f', core: '#ffe3e0', ink: '#6b0412' }, { rim: '#0f3bb0', face: '#1f66ff', core: '#e0ebff', ink: '#062a80' }];
 const FONT = '"Archivo", "Arial Black", sans-serif';
 const lerp = (a, b, t) => a + (b - a) * t;
 const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -155,7 +155,7 @@ export class Renderer {
 
   dot(x, y, r) { const { c } = this; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); }
 
-  /** Tejo: aro, cara y pomo central. Limón lleva gajos; Ciruela, una hendidura y una hoja. */
+  /** Tejo: aro, cara y pomo central. Red lleva rayos y Blue un anillo: se distinguen también sin ver el color. */
   tejo(p, R) {
     const { c } = this;
     const s = SKIN[p.team];
@@ -179,11 +179,9 @@ export class Renderer {
       }
       c.stroke();
     } else {
-      c.strokeStyle = s.rim;
-      c.lineWidth = 2;
-      c.beginPath(); c.arc(R * 1.15, 0, R * 0.95, 2.35, 3.93); c.stroke();
-      c.fillStyle = '#7fd08a';
-      c.beginPath(); c.ellipse(4.5, -R + 5, 4.6, 2.2, 0.5, 0, 7); c.fill();
+      c.strokeStyle = s.core;
+      c.lineWidth = 1.5;
+      c.beginPath(); c.arc(0, 0, R - 4.8, 0, 7); c.stroke();
     }
     c.fillStyle = s.core;
     this.dot(0, 0, 7.4);
@@ -193,12 +191,12 @@ export class Renderer {
     c.textBaseline = 'middle';
     c.fillText(p.number, 0, 0.8);
     if (p.charge > 0) {
-      // Aro de carga: se completa y vira a coral a medida que crece la potencia.
+      // Aro de carga: se completa y vira a amarillo a medida que crece la potencia.
       c.lineWidth = 4;
       c.lineCap = 'round';
       c.strokeStyle = 'rgba(30,12,34,.55)';
       c.beginPath(); c.arc(0, 0, R + 5, 0, 7); c.stroke();
-      c.strokeStyle = p.charge >= 1 ? '#ff5a4a' : '#fff';
+      c.strokeStyle = p.charge >= 1 ? '#ffd23f' : '#fff';
       c.beginPath(); c.arc(0, 0, R + 5, -1.571, -1.571 + p.charge * 6.2832); c.stroke();
     }
     c.restore();
@@ -226,7 +224,7 @@ export class Renderer {
     c.fill();
     c.fillStyle = '#fffdf6';
     this.dot(0, 0, r - 2.2);
-    c.fillStyle = '#ff5a4a';
+    c.fillStyle = '#ffb800'; // ni rojo ni azul: no se confunde con un equipo
     c.beginPath(); c.arc(0, 0, r - 4.2, 0, 3.1416); c.fill();
     c.restore();
   }
@@ -288,8 +286,7 @@ export class Renderer {
     c.beginPath();
     c.moveTo(0, y); c.lineTo(w, y - 14); c.lineTo(w, y + H - 14); c.lineTo(0, y + H);
     c.fill();
-    const dark = team === 1;
-    c.fillStyle = dark ? INK : '#fff';
+    c.fillStyle = '#fff';
     c.textAlign = 'center';
     c.textBaseline = 'middle';
     c.font = `800 ${size}px ${FONT}`;

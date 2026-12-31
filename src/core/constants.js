@@ -14,11 +14,11 @@ export const GROUP = {
 GROUP.all = 63;
 
 // "red" y "blue" son los identificadores técnicos del formato de estadio.
-// En pantalla los equipos son Limón (izquierda) y Ciruela (derecha).
+// En pantalla, Red juega a la izquierda y Blue a la derecha.
 export const SPEC = 0;
 export const RED = 1;
 export const BLUE = 2;
-export const TEAM_NAME = ['Tribuna', 'Limón', 'Ciruela'];
+export const TEAM_NAME = ['Tribuna', 'Red', 'Blue'];
 export const teamGroup = (t) => (t === RED ? GROUP.red : GROUP.blue);
 export const teamKO = (t) => (t === RED ? GROUP.redKO : GROUP.blueKO);
 export const rival = (t) => (t === RED ? BLUE : RED);

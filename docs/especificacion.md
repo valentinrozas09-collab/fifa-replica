@@ -29,7 +29,7 @@
 
 ## Distinto a propósito
 
-- Nombre, equipos (Limón y Ciruela), colores, canchas, dibujo de tejos y pelota, y sonidos son propios; no se usó la paleta sugerida en la sección 8. En los archivos de cancha se conservan `red` y `blue` como identificadores técnicos.
+- Nombre, canchas, dibujo de tejos y pelota, y sonidos son propios. Los equipos son Red y Blue, en tonos propios y no los de la paleta sugerida en la sección 8.
 - **Correr.** Un sexto bit de entrada multiplica la aceleración por 1,5: la velocidad máxima pasa de 2,4 a 3,6 px/tick. Sigue entrando en un byte.
 - **Patada cargada.** El documento patea al apretar, con impulso fijo de 5. Acá se carga al mantener y sale al soltar, de 5 a 11 en un segundo. Tras soltar quedan 8 ticks de margen por si la pelota está llegando. Mientras se carga rige la aceleración reducida del documento (0,07).
 - **Tamaño de cancha.** Escala todas las distancias del estadio, arcos incluidos, y deja igual tejos, pelota y obstáculos.

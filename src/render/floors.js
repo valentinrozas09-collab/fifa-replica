@@ -169,7 +169,7 @@ export function paintFloor(st, scale) {
 
   // Línea de meta con el color del equipo que la defiende
   for (const g of st.goals) {
-    c.strokeStyle = g.team === 1 ? '#ffd23f' : '#c05be0';
+    c.strokeStyle = g.team === 1 ? '#ff3b47' : '#3d7dff';
     c.lineWidth = 4;
     c.globalAlpha = 0.85;
     c.beginPath(); c.moveTo(...g.p0); c.lineTo(...g.p1); c.stroke();

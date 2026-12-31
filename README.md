@@ -23,8 +23,8 @@ Después, abrir <http://localhost:3000>.
 | | Moverse | Correr más rápido | Patear |
 |---|---|---|---|
 | Un jugador | Flechas o WASD | Espacio o Enter | X, K o Shift |
-| Dos: Limón | WASD | Espacio | F o Shift izquierdo |
-| Dos: Ciruela | Flechas | Enter | L o Shift derecho |
+| Dos: Red | WASD | Espacio | F o Shift izquierdo |
+| Dos: Blue | Flechas | Enter | L o Shift derecho |
 
 La patada se carga manteniendo la tecla y sale al soltarla: un toque da la potencia base y un segundo da 2,2 veces más. El aro alrededor del tejo muestra la carga.
 

@@ -75,7 +75,7 @@ function setMode(m) {
   $('p-red').hidden = m !== 'red';
   $('l-equipo').hidden = m === 'duo';
   $('teclas').textContent = m === 'duo'
-    ? 'Limón: WASD, Espacio corre, F o Shift patea. Ciruela: flechas, Enter corre, L o Shift derecho patea. Mantené la patada para cargarla y soltá.'
+    ? 'Red: WASD, Espacio corre, F o Shift patea. Blue: flechas, Enter corre, L o Shift derecho patea. Mantené la patada para cargarla y soltá.'
     : touchDevice ? 'Palanca para moverte y Correr para ir más rápido. Mantené Patear para cargar el disparo y soltá.'
       : 'Flechas o WASD para moverte. Espacio o Enter para correr. Mantené X, K o Shift para cargar el disparo y soltá para patear. Esc pausa.';
   if (m === 'red') openOnline();
@@ -322,7 +322,7 @@ function drawLobby() {
       b.addEventListener('click', () => session.room.addBot(t, $('s-nivel').value));
       foot.append(b);
     }
-    return el('div', {}, el('h3', { textContent: TEAM_NAME[t], className: ['', 'limon', 'ciruela'][t] }), el('ul', {}, ...rows), foot);
+    return el('div', {}, el('h3', { textContent: TEAM_NAME[t], className: ['', 'rojo', 'azul'][t] }), el('ul', {}, ...rows), foot);
   }));
 }
 $('b-empezar').addEventListener('click', () => (session.game.running ? session.room.stop() : session.room.start()));
@@ -339,7 +339,7 @@ $('b-invitar').addEventListener('click', async () => {
 
 function addChat(m) {
   const li = m.t === 'chat'
-    ? el('li', {}, el('b', { textContent: String(m.de).slice(0, 20), style: `color:${['#fff', '#ffd23f', '#e3a6f7'][m.equipo] ?? '#fff'}` }), String(m.texto).slice(0, 140))
+    ? el('li', {}, el('b', { textContent: String(m.de).slice(0, 20), style: `color:${['#fff', '#ff9a94', '#9cc2ff'][m.equipo] ?? '#fff'}` }), String(m.texto).slice(0, 140))
     : el('li', { textContent: String(m.texto).slice(0, 200) });
   $('c-log').append(li);
   while ($('c-log').children.length > 7) $('c-log').firstChild.remove();

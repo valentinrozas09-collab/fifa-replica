@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Tejo FC</title>
-<meta name="claude:search" content="Tejo FC es un juego de fútbol con discos visto desde arriba, en español. Se corre, se choca y se patea una chapita con disparo cargado, con teclado o pantalla táctil, contra bots de cuatro niveles o entre dos personas en el mismo teclado. Tiene cinco canchas dibujadas (baldosa, tierra, parquet, piedra y adoquín) y equipos Limón y Ciruela. También llamado fútbol de tejos, soccer 2D de física o arcade de fútbol.">
+<meta name="claude:search" content="Tejo FC es un juego de fútbol con discos visto desde arriba, en español. Se corre, se choca y se patea una chapita con disparo cargado, con teclado o pantalla táctil, contra bots de cuatro niveles o entre dos personas en el mismo teclado. Tiene cinco canchas dibujadas (baldosa, tierra, parquet, piedra y adoquín) y equipos Red (rojo) y Blue (azul). También llamado fútbol de tejos, soccer 2D de física o arcade de fútbol.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#14555c">
 <link rel="stylesheet" href="style.css">
@@ -13,9 +13,9 @@
 
 <header id="hud" hidden>
   <div class="tablero" role="status">
-    <span class="eq limon">Limón</span><b id="gl">0</b>
+    <span class="eq rojo">Red</span><b id="gl">0</b>
     <time id="reloj">0:00</time>
-    <b id="gc">0</b><span class="eq ciruela">Ciruela</span>
+    <b id="gc">0</b><span class="eq azul">Blue</span>
   </div>
   <nav>
     <button id="b-menu" type="button">Pausa</button>
@@ -46,7 +46,7 @@
       <label>Nivel de bots<select id="c-nivel"><option value="facil">Fácil</option><option value="medio" selected>Medio</option><option value="dificil">Difícil</option><option value="leyenda">Leyenda</option></select></label>
       <label>Gana con<select id="c-goles"><option value="1">1 gol</option><option value="3" selected>3 goles</option><option value="5">5 goles</option><option value="10">10 goles</option><option value="0">Sin límite</option></select></label>
       <label>Duración<select id="c-min"><option value="2">2 minutos</option><option value="3" selected>3 minutos</option><option value="5">5 minutos</option><option value="10">10 minutos</option><option value="0">Sin límite</option></select></label>
-      <label id="l-equipo">Tu equipo<select id="c-equipo"><option value="1">Limón</option><option value="2">Ciruela</option></select></label>
+      <label id="l-equipo">Tu equipo<select id="c-equipo"><option value="1">Red</option><option value="2">Blue</option></select></label>
     </div>
     <button class="principal" id="b-jugar">Jugar</button>
     <p class="nota" id="teclas"></p>

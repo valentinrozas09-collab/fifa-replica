@@ -74,7 +74,7 @@ const checks = {
     await p.waitForTimeout(350);
     await snap(p, 'gol');
     await p.waitForSelector('#pausa:not([hidden])', { timeout: 15000 });
-    assert.match(await p.textContent('#p-titulo'), /Ganó Limón 1 a 0/);
+    assert.match(await p.textContent('#p-titulo'), /Ganó Red 1 a 0/);
     await snap(p, 'resultado');
     await p.click('#b-otra');
     assert.deepEqual(await p.evaluate(() => tejo.session.game.score), [0, 0, 0]);
